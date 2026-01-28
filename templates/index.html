@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cellmap Challenge Results Viewer</title>
+
+    <!-- Plotly.js for interactive histograms -->
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+
+    <!-- Bootstrap for styling -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container-fluid">
+        <!-- Header -->
+        <div class="row mt-4 mb-4">
+            <div class="col">
+                <h1 class="display-4">Cellmap Segmentation Challenge Results</h1>
+                <p class="lead text-muted">
+                    Interactive visualization and exploration of evaluation results
+                </p>
+            </div>
+        </div>
+
+        <!-- Filter Panel -->
+        <div class="row mb-4">
+            <div class="col-md-12">
+                <div class="card">
+                    <div class="card-header bg-primary text-white">
+                        <h5 class="mb-0">Filters</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-4">
+                                <label for="metric-select" class="form-label fw-bold">Metric</label>
+                                <select id="metric-select" class="form-select">
+                                    <option value="">Loading...</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="crop-select" class="form-label fw-bold">Crop</label>
+                                <select id="crop-select" class="form-select">
+                                    <option value="">All Crops</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="organelle-select" class="form-label fw-bold">Organelle</label>
+                                <select id="organelle-select" class="form-select">
+                                    <option value="">All Organelles</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="row mt-3">
+                            <div class="col-md-12">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="exclude-missing" checked>
+                                    <label class="form-check-label" for="exclude-missing">
+                                        Exclude missing values
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Histogram Display -->
+        <div class="row mb-4">
+            <div class="col-md-12">
+                <div class="card">
+                    <div class="card-header bg-secondary text-white">
+                        <h5 class="mb-0">Histogram</h5>
+                    </div>
+                    <div class="card-body">
+                        <div id="histogram" style="width: 100%; height: 500px;">
+                            <div class="d-flex justify-content-center align-items-center" style="height: 500px;">
+                                <div class="spinner-border text-primary" role="status">
+                                    <span class="visually-hidden">Loading...</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="histogram-info" class="mt-2 text-muted"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Drill-down Panel (initially hidden) -->
+        <div class="row mb-4" id="drill-down" style="display: none;">
+            <div class="col-md-12">
+                <div class="card">
+                    <div class="card-header bg-success text-white d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0">Submissions in Selected Bin</h5>
+                        <button type="button" class="btn btn-sm btn-light" onclick="closeDrillDown()">Close</button>
+                    </div>
+                    <div class="card-body">
+                        <p id="bin-info" class="text-muted mb-3"></p>
+                        <div class="table-responsive">
+                            <table class="table table-striped table-hover" id="submissions-table">
+                                <thead class="table-dark">
+                                    <tr>
+                                        <th>Evaluation ID</th>
+                                        <th>Username</th>
+                                        <th>Submission Name</th>
+                                        <th>Score</th>
+                                        <th>Crop</th>
+                                        <th>Organelle</th>
+                                        <th>Status</th>
+                                        <th>Created At</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="submissions-tbody">
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <div class="row mt-5 mb-4">
+            <div class="col text-center text-muted">
+                <p>Cellmap Segmentation Challenge Results Viewer | Click on histogram bars to explore submissions</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Custom JavaScript -->
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>

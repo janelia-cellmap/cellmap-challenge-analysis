@@ -1,0 +1,328 @@
+"""
+Data loading utilities for cellmap challenge results viewer.
+Loads evaluation results and metadata for interactive visualization.
+"""
+import json
+import glob
+import os
+import sys
+from pathlib import Path
+import pandas as pd
+import numpy as np
+from upath import UPath
+
+# Add the cellmap-challenge directory to path to import existing utilities
+sys.path.append('/nrs/cellmap/cellmap-challenge')
+
+
+def load_eval_results(results_dir):
+    """
+    Load all eval_*.results files into a pandas DataFrame.
+
+    Args:
+        results_dir: Directory containing eval_*.results files
+
+    Returns:
+        tuple: (df_results, df_aggregate) where df_results has per-crop/organelle metrics
+               and df_aggregate has overall scores
+    """
+    results = []
+    aggregate_results = []
+
+    pattern = os.path.join(results_dir, "eval_*.results")
+    files = [f for f in glob.glob(pattern) if not f.endswith("_submitted_only.results")]
+
+    for filepath in files:
+        with open(filepath, "r") as f:
+            data = json.load(f)
+
+        file_name = UPath(filepath).name
+        # Extract evaluation_id from filename (eval_123.results -> 123)
+        # Skip files that don't have numeric IDs (e.g., eval_test.results)
+        id_str = file_name.replace("eval_", "").replace(".results", "")
+        try:
+            eval_id = int(id_str)
+        except ValueError:
+            print(f"Skipping file with non-numeric ID: {file_name}")
+            continue
+
+        aggregate = {
+            "file_name": file_name,
+            "evaluation_id": eval_id
+        }
+
+        for crop, crop_data in data.items():
+            # Put top-level aggregates into a separate table
+            if crop in {
+                "overall_instance_score",
+                "overall_semantic_score",
+                "overall_score",
+            }:
+                aggregate[crop] = crop_data
+            elif crop in {
+                "label_scores",
+                "total_evals",
+                "num_evals_done",
+            }:
+                continue
+            else:
+                for organelle, metrics in crop_data.items():
+                    row = {
+                        "file_name": file_name,
+                        "evaluation_id": eval_id,
+                        "crop": crop,
+                        "organelle": organelle,
+                    }
+
+                    for k, v in metrics.items():
+                        row[k] = v
+
+                    results.append(row)
+        aggregate_results.append(aggregate)
+
+    return pd.DataFrame(results), pd.DataFrame(aggregate_results)
+
+
+def load_evaluations_csv(csv_path):
+    """
+    Load evaluations.csv metadata file.
+
+    Args:
+        csv_path: Path to evaluations.csv
+
+    Returns:
+        pandas.DataFrame with evaluation metadata
+    """
+    df = pd.read_csv(csv_path)
+
+    # Clean up column names (remove BOM if present)
+    df.columns = [col.replace('\ufeff', '') for col in df.columns]
+
+    return df
+
+
+def merge_data(df_results, df_aggregate, df_evals):
+    """
+    Merge results with evaluation metadata.
+
+    Args:
+        df_results: DataFrame from load_eval_results (per-crop/organelle)
+        df_aggregate: DataFrame from load_eval_results (overall scores)
+        df_evals: DataFrame from load_evaluations_csv
+
+    Returns:
+        tuple: (df_results_merged, df_aggregate_merged) with metadata joined
+    """
+    # Merge per-crop results with metadata
+    df_results_merged = df_results.merge(
+        df_evals[['evaluation_id', 'username', 'submission_name', 'data_path', 'status', 'created_at']],
+        on='evaluation_id',
+        how='left'
+    )
+
+    # Merge aggregate results with metadata
+    df_aggregate_merged = df_aggregate.merge(
+        df_evals[['evaluation_id', 'username', 'submission_name', 'data_path', 'status', 'created_at']],
+        on='evaluation_id',
+        how='left'
+    )
+
+    return df_results_merged, df_aggregate_merged
+
+
+def get_filter_options(df_results, df_aggregate):
+    """
+    Extract unique values for filter dropdowns.
+
+    Args:
+        df_results: Merged results DataFrame
+        df_aggregate: Merged aggregate DataFrame
+
+    Returns:
+        dict: {metrics: [...], crops: [...], organelles: [...]}
+    """
+    # Get metrics from column names
+    exclude_cols = {
+        'file_name', 'evaluation_id', 'crop', 'organelle', 'username',
+        'submission_name', 'data_path', 'status', 'created_at',
+        'num_voxels', 'voxel_size', 'is_missing'
+    }
+
+    # Metrics from per-crop results
+    metrics_results = [col for col in df_results.columns if col not in exclude_cols]
+
+    # Add overall metrics from aggregate
+    overall_metrics = ['overall_score', 'overall_instance_score', 'overall_semantic_score']
+
+    all_metrics = sorted(set(metrics_results + overall_metrics))
+
+    # Get unique crops and organelles
+    crops = sorted(df_results['crop'].unique().tolist()) if 'crop' in df_results.columns else []
+    organelles = sorted(df_results['organelle'].unique().tolist()) if 'organelle' in df_results.columns else []
+
+    return {
+        'metrics': all_metrics,
+        'crops': crops,
+        'organelles': organelles
+    }
+
+
+def compute_metric_series(df, metric_or_expr):
+    """
+    Compute metric values from DataFrame.
+    Supports both simple column names and expressions.
+
+    Args:
+        df: pandas DataFrame
+        metric_or_expr: Column name or expression (e.g., "accuracy", "accuracy * 0.5")
+
+    Returns:
+        pandas.Series with metric values
+    """
+    # Fast path: plain column name
+    if metric_or_expr in df.columns:
+        s = df[metric_or_expr]
+        return s.astype(float)
+
+    # Expression path
+    try:
+        s = pd.eval(
+            metric_or_expr,
+            engine="python",
+            parser="pandas",
+            local_dict=df.to_dict("series"),
+        )
+    except Exception as e:
+        raise ValueError(
+            f"Couldn't evaluate metric expression: {metric_or_expr!r}. "
+            f"Available columns: {sorted(df.columns)}. Error: {e}"
+        )
+
+    if not isinstance(s, pd.Series):
+        # pd.eval can return scalar; make it broadcast if needed
+        s = pd.Series([float(s)] * len(df), index=df.index)
+
+    return s.astype(float)
+
+
+def filter_dataframe(df, crop=None, organelle=None):
+    """
+    Filter DataFrame by crop and/or organelle.
+
+    Args:
+        df: pandas DataFrame
+        crop: Crop name to filter by (optional)
+        organelle: Organelle name to filter by (optional)
+
+    Returns:
+        Filtered pandas DataFrame
+    """
+    result = df.copy()
+
+    if crop and crop != '':
+        result = result[result['crop'] == crop]
+
+    if organelle and organelle != '':
+        result = result[result['organelle'] == organelle]
+
+    return result
+
+
+def compute_histogram_data(df, metric, crop=None, organelle=None, bins=20, exclude_missing=True):
+    """
+    Compute histogram data for a given metric with filters.
+
+    Args:
+        df: pandas DataFrame
+        metric: Metric name or expression
+        crop: Crop filter (optional)
+        organelle: Organelle filter (optional)
+        bins: Number of histogram bins
+        exclude_missing: Whether to exclude missing values
+
+    Returns:
+        dict: {bins: [...], counts: [...], bin_edges: [...]}
+    """
+    # Filter data
+    filtered = filter_dataframe(df, crop, organelle)
+
+    # Exclude missing if requested
+    if exclude_missing and 'is_missing' in filtered.columns:
+        filtered = filtered[~filtered['is_missing']]
+
+    # Get metric values
+    values = compute_metric_series(filtered, metric)
+
+    # Drop NaNs
+    values = values[values.notna()].values
+
+    if len(values) == 0:
+        return {
+            'bins': [],
+            'counts': [],
+            'bin_edges': [],
+            'bin_width': 0
+        }
+
+    # Compute histogram
+    counts, bin_edges = np.histogram(values, bins=bins)
+
+    # Bin centers for plotting
+    bin_centers = (bin_edges[:-1] + bin_edges[1:]) / 2
+    bin_width = bin_edges[1] - bin_edges[0] if len(bin_edges) > 1 else 0
+
+    return {
+        'bins': bin_centers.tolist(),
+        'counts': counts.tolist(),
+        'bin_edges': bin_edges.tolist(),
+        'bin_width': bin_width
+    }
+
+
+def get_submissions_in_bin(df, metric, bin_min, bin_max, crop=None, organelle=None):
+    """
+    Get submissions with metric values in a specific bin range.
+
+    Args:
+        df: pandas DataFrame
+        metric: Metric name
+        bin_min: Minimum bin value
+        bin_max: Maximum bin value
+        crop: Crop filter (optional)
+        organelle: Organelle filter (optional)
+
+    Returns:
+        list: Submission records with eval_id, username, score, etc.
+    """
+    # Filter data
+    filtered = filter_dataframe(df, crop, organelle)
+
+    # Get metric values
+    values = compute_metric_series(filtered, metric)
+    filtered['_metric_value'] = values
+
+    # Filter by bin range
+    in_bin = filtered[(filtered['_metric_value'] >= bin_min) & (filtered['_metric_value'] < bin_max)]
+
+    # Group by evaluation_id to avoid duplicates (one submission may have multiple crops/organelles)
+    # Take the first occurrence of each evaluation
+    unique_evals = in_bin.drop_duplicates(subset=['evaluation_id'])
+
+    # Format results
+    results = []
+    for _, row in unique_evals.iterrows():
+        results.append({
+            'eval_id': int(row['evaluation_id']),
+            'username': row.get('username', 'Unknown'),
+            'submission_name': row.get('submission_name', ''),
+            'score': float(row['_metric_value']),
+            'status': row.get('status', ''),
+            'created_at': row.get('created_at', ''),
+            'crop': row.get('crop', ''),
+            'organelle': row.get('organelle', '')
+        })
+
+    # Sort by score descending
+    results.sort(key=lambda x: x['score'], reverse=True)
+
+    return results
