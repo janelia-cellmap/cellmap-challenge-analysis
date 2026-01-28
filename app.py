@@ -30,7 +30,6 @@ config = load_config()
 RESULTS_DIR = config["RESULTS_DIR"]
 EVALUATIONS_CSV = config["EVALUATIONS_CSV"]
 GT_DATA_PATH = config["GT_DATA_PATH"]
-RAW_DATA_PATH = config["RAW_DATA_PATH"]
 
 app = Flask(__name__)
 CORS(app)  # Enable CORS for API requests
@@ -221,7 +220,6 @@ def neuroglancer_url():
             crop,
             organelle,
             gt_data_path=GT_DATA_PATH,
-            raw_data_path=RAW_DATA_PATH,
             evaluations_df=df_evaluations,
             results_df=df_results,
         )

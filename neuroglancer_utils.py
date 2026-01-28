@@ -128,91 +128,22 @@ def get_available_organelles(eval_id, crop, results_df=None):
     return []
 
 
-def load_raw_data(crop, raw_data_path):
-    """
-    Load raw (input) data for a given crop.
-
-    Args:
-        crop: Crop name (e.g., 'crop982' or '982')
-        raw_data_path: Path template with {dataset_name} placeholder, or base path
-
-    Returns:
-        tuple: (array, voxel_size, offset) or (None, None, None) if not found
-    """
-    import re
-    import urllib.request
-
-    # Extract crop number from crop name
-    # Handle both 'crop982' and '982' formats
-    crop_match = re.search(r"(\d+)", crop)
-    if not crop_match:
-        print(f"Could not extract crop number from: {crop}")
-        return None, None, None
-
-    crop_number = crop_match.group(1)
-
-    # Fetch and parse the CSV manifest from GitHub
-    manifest_url = "https://raw.githubusercontent.com/janelia-cellmap/cellmap-segmentation-challenge/refs/heads/main/src/cellmap_segmentation_challenge/utils/test_crop_manifest.csv"
-
-    try:
-        with urllib.request.urlopen(manifest_url) as response:
-            manifest_df = pd.read_csv(response)
-
-        # Find the dataset for this crop
-        crop_rows = manifest_df[manifest_df["crop_name"] == int(crop_number)]
-
-        if crop_rows.empty:
-            print(f"Crop {crop_number} not found in manifest")
-            return None, None, None
-
-        # Get the dataset name (should be same for all rows with this crop)
-        dataset_name = crop_rows.iloc[0]["dataset"]
-        print(f"Found dataset '{dataset_name}' for crop {crop_number}")
-
-        # Construct the path using the template
-        if "{dataset_name}" in raw_data_path:
-            # Use the template with format string
-            zarr_path = raw_data_path.format(dataset_name=dataset_name)
-        else:
-            # Fallback: try common patterns
-            zarr_path = f"{raw_data_path}/{dataset_name}/{dataset_name}.zarr/recon-1/em/fibsem-uint8/s0"
-
-        # Load the array
-        arr, voxel_size, offset = load_zarr_array(zarr_path)
-
-        if arr is not None:
-            print(f"Found raw data at: {zarr_path}")
-            return arr, voxel_size, offset
-        else:
-            print(f"Could not load raw data from: {zarr_path}")
-            return None, None, None
-
-    except Exception as e:
-        print(f"Error loading raw data for crop {crop}: {e}")
-        import traceback
-
-        traceback.print_exc()
-        return None, None, None
-
-
 def create_viewer_url(
     eval_id,
     crop,
     organelle,
     gt_data_path,
-    raw_data_path,
     evaluations_df=None,
     results_df=None,
 ):
     """
-    Create a Neuroglancer viewer URL with GT, prediction, and raw data layers.
+    Create a Neuroglancer viewer URL with GT and prediction layers.
 
     Args:
         eval_id: Evaluation ID
         crop: Crop name (e.g., 'crop982')
         organelle: Organelle name (e.g., 'mito', 'ld', 'nuc'), or None/empty to load all organelles
         gt_data_path: Base path to ground truth data
-        raw_data_path: Base path to raw (input) data
         evaluations_df: DataFrame with evaluation metadata (to get data_path)
         results_df: DataFrame with evaluation results (to get available organelles)
 
@@ -256,29 +187,6 @@ def create_viewer_url(
         first_shape = None
 
         with viewer.txn() as s:
-            # Load raw data first if available
-            raw_array, raw_voxel_size, raw_offset = load_raw_data(crop, raw_data_path)
-            if raw_array is not None:
-                print(f"Loading raw data for crop {crop}")
-                # Set dimensions from raw data
-                first_dimensions = neuroglancer.CoordinateSpace(
-                    names=["z", "y", "x"],
-                    units=["nm", "nm", "nm"],
-                    scales=raw_voxel_size,
-                )
-                first_offset = raw_offset
-                first_voxel_size = raw_voxel_size
-                first_shape = tuple(raw_array.shape)
-                s.dimensions = first_dimensions
-
-                # Add raw data layer
-                s.layers["raw"] = neuroglancer.ImageLayer(
-                    source=neuroglancer.LocalVolume(
-                        data=raw_array,
-                        voxel_offset=raw_offset,
-                        dimensions=first_dimensions,
-                    )
-                )
             # Load each organelle as a separate layer pair
             for org in organelles:
                 # Get zarr paths
@@ -355,51 +263,26 @@ def create_viewer_url(
                 return None
 
             # Set layout based on number of organelles
-            if raw_array is not None:
-                # Include raw data in layout
-                if len(organelles) == 1:
-                    # Single organelle: show raw, GT, and prediction
-                    s.layout = neuroglancer.row_layout(
-                        [
-                            neuroglancer.LayerGroupViewer(layers=["raw"]),
-                            neuroglancer.LayerGroupViewer(
-                                layers=[f"gt_{organelles[0]}"]
-                            ),
-                            neuroglancer.LayerGroupViewer(
-                                layers=[f"pred_{organelles[0]}"]
-                            ),
-                        ]
-                    )
-                else:
-                    # Multiple organelles: show all layers in a single viewer with raw
-                    all_layers = ["raw"]
-                    for org in organelles:
-                        all_layers.extend([f"gt_{org}", f"pred_{org}"])
-                    s.layout = neuroglancer.row_layout(
-                        [neuroglancer.LayerGroupViewer(layers=all_layers)]
-                    )
+            if len(organelles) == 1:
+                # Single organelle: side-by-side GT and prediction
+                s.layout = neuroglancer.row_layout(
+                    [
+                        neuroglancer.LayerGroupViewer(
+                            layers=[f"gt_{organelles[0]}"]
+                        ),
+                        neuroglancer.LayerGroupViewer(
+                            layers=[f"pred_{organelles[0]}"]
+                        ),
+                    ]
+                )
             else:
-                # No raw data available
-                if len(organelles) == 1:
-                    # Single organelle: side-by-side GT and prediction
-                    s.layout = neuroglancer.row_layout(
-                        [
-                            neuroglancer.LayerGroupViewer(
-                                layers=[f"gt_{organelles[0]}"]
-                            ),
-                            neuroglancer.LayerGroupViewer(
-                                layers=[f"pred_{organelles[0]}"]
-                            ),
-                        ]
-                    )
-                else:
-                    # Multiple organelles: show all layers in a single viewer
-                    all_layers = []
-                    for org in organelles:
-                        all_layers.extend([f"gt_{org}", f"pred_{org}"])
-                    s.layout = neuroglancer.row_layout(
-                        [neuroglancer.LayerGroupViewer(layers=all_layers)]
-                    )
+                # Multiple organelles: show all layers in a single viewer
+                all_layers = []
+                for org in organelles:
+                    all_layers.extend([f"gt_{org}", f"pred_{org}"])
+                s.layout = neuroglancer.row_layout(
+                    [neuroglancer.LayerGroupViewer(layers=all_layers)]
+                )
 
             # Set initial position to center of volume (this resets field of view for each crop)
             center_position = [

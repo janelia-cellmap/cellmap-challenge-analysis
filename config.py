@@ -12,14 +12,12 @@ DEFAULT_CONFIG = {
     "RESULTS_DIR": "/nrs/cellmap/cellmap-challenge/",
     "EVALUATIONS_CSV": "/nrs/cellmap/cellmap-challenge/evaluations.csv",
     "GT_DATA_PATH": "/nrs/cellmap/rhoadesj/cellmap-segmentation-challenge/data/ground_truth.zarr",
-    "RAW_DATA_PATH": "/nrs/cellmap/rhoadesj/cellmap-segmentation-challenge/data/{dataset_name}/{dataset_name}.zarr/recon-1/em/fibsem-uint8",
 }
 
 CONFIG_DESCRIPTIONS = {
     "RESULTS_DIR": "Directory containing eval_*.results files",
     "EVALUATIONS_CSV": "Path to evaluations.csv file",
     "GT_DATA_PATH": "Path to ground truth data",
-    "RAW_DATA_PATH": "Path to raw (input) data",
 }
 
 
