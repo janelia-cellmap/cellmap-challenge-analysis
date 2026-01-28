@@ -4,7 +4,7 @@
 
 ### 1. Install Dependencies
 ```bash
-cd /nrs/cellmap/rhoadesj/cellmap-challenge-analysis
+cd cellmap-challenge-analysis
 pip install -r requirements.txt
 ```
 
@@ -32,13 +32,6 @@ Navigate to: **http://localhost:5000**
 - Submissions in each bin are sorted by score (highest first)
 - Initial load takes 10-30 seconds, but subsequent operations are instant
 
-## Data Loaded
-
-- **197 evaluations** from `/nrs/cellmap/cellmap-challenge/evals_Dec2025/`
-- **82,740 individual results** across 16 crops and 48 organelles
-- **12 metrics** available for visualization
-- Metadata from `evaluations.csv`
-
 ## Troubleshooting
 
 **Port in use?**
@@ -46,7 +39,7 @@ Navigate to: **http://localhost:5000**
 - Or modify ports in `app.py`
 
 **Data not loading?**
-- Verify paths exist: `/nrs/cellmap/cellmap-challenge/evals_Dec2025/`
+- Verify paths exist
 - Check file permissions
 
 **Neuroglancer not working?**

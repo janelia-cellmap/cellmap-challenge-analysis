@@ -2,17 +2,13 @@
 Data loading utilities for cellmap challenge results viewer.
 Loads evaluation results and metadata for interactive visualization.
 """
+
 import json
 import glob
 import os
-import sys
-from pathlib import Path
 import pandas as pd
 import numpy as np
 from upath import UPath
-
-# Add the cellmap-challenge directory to path to import existing utilities
-sys.path.append('/nrs/cellmap/cellmap-challenge')
 
 
 def load_eval_results(results_dir):
@@ -46,10 +42,7 @@ def load_eval_results(results_dir):
             print(f"Skipping file with non-numeric ID: {file_name}")
             continue
 
-        aggregate = {
-            "file_name": file_name,
-            "evaluation_id": eval_id
-        }
+        aggregate = {"file_name": file_name, "evaluation_id": eval_id}
 
         for crop, crop_data in data.items():
             # Put top-level aggregates into a separate table
@@ -63,6 +56,9 @@ def load_eval_results(results_dir):
                 "label_scores",
                 "total_evals",
                 "num_evals_done",
+                "status",
+                "is_missing",
+                "git_version",
             }:
                 continue
             else:
@@ -96,7 +92,7 @@ def load_evaluations_csv(csv_path):
     df = pd.read_csv(csv_path)
 
     # Clean up column names (remove BOM if present)
-    df.columns = [col.replace('\ufeff', '') for col in df.columns]
+    df.columns = [col.replace("\ufeff", "") for col in df.columns]
 
     return df
 
@@ -115,16 +111,34 @@ def merge_data(df_results, df_aggregate, df_evals):
     """
     # Merge per-crop results with metadata
     df_results_merged = df_results.merge(
-        df_evals[['evaluation_id', 'username', 'submission_name', 'data_path', 'status', 'created_at']],
-        on='evaluation_id',
-        how='left'
+        df_evals[
+            [
+                "evaluation_id",
+                "username",
+                "submission_name",
+                "data_path",
+                "status",
+                "created_at",
+            ]
+        ],
+        on="evaluation_id",
+        how="left",
     )
 
     # Merge aggregate results with metadata
     df_aggregate_merged = df_aggregate.merge(
-        df_evals[['evaluation_id', 'username', 'submission_name', 'data_path', 'status', 'created_at']],
-        on='evaluation_id',
-        how='left'
+        df_evals[
+            [
+                "evaluation_id",
+                "username",
+                "submission_name",
+                "data_path",
+                "status",
+                "created_at",
+            ]
+        ],
+        on="evaluation_id",
+        how="left",
     )
 
     return df_results_merged, df_aggregate_merged
@@ -143,28 +157,45 @@ def get_filter_options(df_results, df_aggregate):
     """
     # Get metrics from column names
     exclude_cols = {
-        'file_name', 'evaluation_id', 'crop', 'organelle', 'username',
-        'submission_name', 'data_path', 'status', 'created_at',
-        'num_voxels', 'voxel_size', 'is_missing'
+        "file_name",
+        "evaluation_id",
+        "crop",
+        "organelle",
+        "username",
+        "submission_name",
+        "data_path",
+        "status",
+        "created_at",
+        "num_voxels",
+        "voxel_size",
+        "is_missing",
     }
 
     # Metrics from per-crop results
     metrics_results = [col for col in df_results.columns if col not in exclude_cols]
 
     # Add overall metrics from aggregate
-    overall_metrics = ['overall_score', 'overall_instance_score', 'overall_semantic_score']
+    overall_metrics = [
+        "overall_score",
+        "overall_instance_score",
+        "overall_semantic_score",
+    ]
 
     all_metrics = sorted(set(metrics_results + overall_metrics))
 
     # Get unique crops and organelles
-    crops = sorted(df_results['crop'].unique().tolist()) if 'crop' in df_results.columns else []
-    organelles = sorted(df_results['organelle'].unique().tolist()) if 'organelle' in df_results.columns else []
+    crops = (
+        sorted(df_results["crop"].unique().tolist())
+        if "crop" in df_results.columns
+        else []
+    )
+    organelles = (
+        sorted(df_results["organelle"].unique().tolist())
+        if "organelle" in df_results.columns
+        else []
+    )
 
-    return {
-        'metrics': all_metrics,
-        'crops': crops,
-        'organelles': organelles
-    }
+    return {"metrics": all_metrics, "crops": crops, "organelles": organelles}
 
 
 def compute_metric_series(df, metric_or_expr):
@@ -219,16 +250,18 @@ def filter_dataframe(df, crop=None, organelle=None):
     """
     result = df.copy()
 
-    if crop and crop != '':
-        result = result[result['crop'] == crop]
+    if crop and crop != "":
+        result = result[result["crop"] == crop]
 
-    if organelle and organelle != '':
-        result = result[result['organelle'] == organelle]
+    if organelle and organelle != "":
+        result = result[result["organelle"] == organelle]
 
     return result
 
 
-def compute_histogram_data(df, metric, crop=None, organelle=None, bins=20, exclude_missing=True):
+def compute_histogram_data(
+    df, metric, crop=None, organelle=None, bins=20, exclude_missing=True
+):
     """
     Compute histogram data for a given metric with filters.
 
@@ -247,8 +280,8 @@ def compute_histogram_data(df, metric, crop=None, organelle=None, bins=20, exclu
     filtered = filter_dataframe(df, crop, organelle)
 
     # Exclude missing if requested
-    if exclude_missing and 'is_missing' in filtered.columns:
-        filtered = filtered[~filtered['is_missing']]
+    if exclude_missing and "is_missing" in filtered.columns:
+        filtered = filtered[~filtered["is_missing"]]
 
     # Get metric values
     values = compute_metric_series(filtered, metric)
@@ -257,12 +290,7 @@ def compute_histogram_data(df, metric, crop=None, organelle=None, bins=20, exclu
     values = values[values.notna()].values
 
     if len(values) == 0:
-        return {
-            'bins': [],
-            'counts': [],
-            'bin_edges': [],
-            'bin_width': 0
-        }
+        return {"bins": [], "counts": [], "bin_edges": [], "bin_width": 0}
 
     # Compute histogram
     counts, bin_edges = np.histogram(values, bins=bins)
@@ -272,10 +300,10 @@ def compute_histogram_data(df, metric, crop=None, organelle=None, bins=20, exclu
     bin_width = bin_edges[1] - bin_edges[0] if len(bin_edges) > 1 else 0
 
     return {
-        'bins': bin_centers.tolist(),
-        'counts': counts.tolist(),
-        'bin_edges': bin_edges.tolist(),
-        'bin_width': bin_width
+        "bins": bin_centers.tolist(),
+        "counts": counts.tolist(),
+        "bin_edges": bin_edges.tolist(),
+        "bin_width": bin_width,
     }
 
 
@@ -299,30 +327,30 @@ def get_submissions_in_bin(df, metric, bin_min, bin_max, crop=None, organelle=No
 
     # Get metric values
     values = compute_metric_series(filtered, metric)
-    filtered['_metric_value'] = values
+    filtered["_metric_value"] = values
 
     # Filter by bin range
-    in_bin = filtered[(filtered['_metric_value'] >= bin_min) & (filtered['_metric_value'] < bin_max)]
-
-    # Group by evaluation_id to avoid duplicates (one submission may have multiple crops/organelles)
-    # Take the first occurrence of each evaluation
-    unique_evals = in_bin.drop_duplicates(subset=['evaluation_id'])
+    in_bin = filtered[
+        (filtered["_metric_value"] >= bin_min) & (filtered["_metric_value"] < bin_max)
+    ]
 
     # Format results
     results = []
-    for _, row in unique_evals.iterrows():
-        results.append({
-            'eval_id': int(row['evaluation_id']),
-            'username': row.get('username', 'Unknown'),
-            'submission_name': row.get('submission_name', ''),
-            'score': float(row['_metric_value']),
-            'status': row.get('status', ''),
-            'created_at': row.get('created_at', ''),
-            'crop': row.get('crop', ''),
-            'organelle': row.get('organelle', '')
-        })
+    for _, row in in_bin.iterrows():
+        results.append(
+            {
+                "eval_id": int(row["evaluation_id"]),
+                "username": row.get("username", "Unknown"),
+                "submission_name": row.get("submission_name", ""),
+                "score": float(row["_metric_value"]),
+                "status": row.get("status", ""),
+                "created_at": row.get("created_at", ""),
+                "crop": row.get("crop", ""),
+                "organelle": row.get("organelle", ""),
+            }
+        )
 
     # Sort by score descending
-    results.sort(key=lambda x: x['score'], reverse=True)
+    results.sort(key=lambda x: x["score"], reverse=True)
 
     return results

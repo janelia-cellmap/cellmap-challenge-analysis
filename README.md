@@ -14,13 +14,13 @@ Interactive web interface for exploring and visualizing segmentation challenge e
 
 ### Prerequisites
 
-Ensure you have Python 3.8+ installed and access to the cellmap challenge data at `/nrs/cellmap/cellmap-challenge/`.
+Ensure you have Python 3.8+ installed and access to the cellmap challenge data.
 
 ### Installation
 
 1. Navigate to the project directory:
 ```bash
-cd /nrs/cellmap/rhoadesj/cellmap-challenge-analysis
+cd cellmap-challenge-analysis
 ```
 
 2. Install dependencies:
@@ -98,9 +98,9 @@ To view a submission in Neuroglancer:
 - **static/css/style.css**: Custom styling
 
 ### Data Sources
-- **Evaluation results**: `/nrs/cellmap/cellmap-challenge/evals_Dec2025/eval_*.results`
-- **Metadata**: `/nrs/cellmap/cellmap-challenge/evaluations.csv`
-- **Zarr volumes**: `/nrs/cellmap/cellmap-challenge/*.zarr`
+- **Evaluation results**: `/path/to/results//eval_*.results`
+- **Metadata**: `/path/to/metadata/evaluations.csv`
+- **Zarr volumes**: `/path/to/zarr_volumes/*.zarr`
 
 ## API Endpoints
 
@@ -174,8 +174,8 @@ If ports 5000 or 8080 are already in use:
 
 ### Data Not Loading
 Ensure the data paths are correct:
-- `/nrs/cellmap/cellmap-challenge/evals_Dec2025/` contains eval_*.results files
-- `/nrs/cellmap/cellmap-challenge/evaluations.csv` exists
+- `/path/to/results/` contains eval_*.results files
+- `/path/to/metadata/evaluations.csv` exists
 - You have read permissions for these directories
 
 ### Neuroglancer Viewer Not Opening

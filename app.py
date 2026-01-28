@@ -1,10 +1,11 @@
 """
 Flask web application for interactive visualization of cellmap challenge results.
 """
+
 from flask import Flask, render_template, jsonify, request
 from flask_cors import CORS
-import sys
-import os
+import webbrowser
+import threading
 
 # Import local modules
 from data_loader import (
@@ -13,9 +14,10 @@ from data_loader import (
     merge_data,
     get_filter_options,
     compute_histogram_data,
-    get_submissions_in_bin
+    get_submissions_in_bin,
 )
 from neuroglancer_utils import initialize_neuroglancer_server, create_viewer_url
+from config import load_config
 
 # Global data storage
 df_results = None
@@ -23,10 +25,12 @@ df_aggregate = None
 df_evaluations = None
 filter_options = None
 
-# Paths to data
-RESULTS_DIR = '/nrs/cellmap/cellmap-challenge/evals_Dec2025'
-EVALUATIONS_CSV = '/nrs/cellmap/cellmap-challenge/evaluations.csv'
-BASE_DATA_PATH = '/nrs/cellmap/cellmap-challenge'
+# Load configuration
+config = load_config()
+RESULTS_DIR = config["RESULTS_DIR"]
+EVALUATIONS_CSV = config["EVALUATIONS_CSV"]
+GT_DATA_PATH = config["GT_DATA_PATH"]
+RAW_DATA_PATH = config["RAW_DATA_PATH"]
 
 app = Flask(__name__)
 CORS(app)  # Enable CORS for API requests
@@ -61,13 +65,13 @@ def init_data():
     print("Data initialization complete!")
 
 
-@app.route('/')
+@app.route("/")
 def index():
     """Serve the main page."""
-    return render_template('index.html')
+    return render_template("index.html")
 
 
-@app.route('/api/filters')
+@app.route("/api/filters")
 def get_filters():
     """
     Get available filter options.
@@ -78,7 +82,7 @@ def get_filters():
     return jsonify(filter_options)
 
 
-@app.route('/api/histogram_data')
+@app.route("/api/histogram_data")
 def histogram_data():
     """
     Compute histogram data for a given metric.
@@ -93,17 +97,17 @@ def histogram_data():
     Returns:
         JSON: {bins: [...], counts: [...], bin_edges: [...], bin_width: float}
     """
-    metric = request.args.get('metric')
-    crop = request.args.get('crop', '')
-    organelle = request.args.get('organelle', '')
-    bins = int(request.args.get('bins', 20))
-    exclude_missing = request.args.get('exclude_missing', 'true').lower() == 'true'
+    metric = request.args.get("metric")
+    crop = request.args.get("crop", "")
+    organelle = request.args.get("organelle", "")
+    bins = int(request.args.get("bins", 20))
+    exclude_missing = request.args.get("exclude_missing", "true").lower() == "true"
 
     if not metric:
-        return jsonify({'error': 'Metric parameter required'}), 400
+        return jsonify({"error": "Metric parameter required"}), 400
 
     # Determine which dataframe to use
-    if metric in ['overall_score', 'overall_instance_score', 'overall_semantic_score']:
+    if metric in ["overall_score", "overall_instance_score", "overall_semantic_score"]:
         # Use aggregate dataframe
         df = df_aggregate
         # For aggregate metrics, we don't filter by crop/organelle
@@ -115,15 +119,19 @@ def histogram_data():
 
     try:
         hist_data = compute_histogram_data(
-            df, metric, crop=crop, organelle=organelle,
-            bins=bins, exclude_missing=exclude_missing
+            df,
+            metric,
+            crop=crop,
+            organelle=organelle,
+            bins=bins,
+            exclude_missing=exclude_missing,
         )
         return jsonify(hist_data)
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return jsonify({"error": str(e)}), 500
 
 
-@app.route('/api/bin_submissions')
+@app.route("/api/bin_submissions")
 def bin_submissions():
     """
     Get submissions in a specific histogram bin.
@@ -138,23 +146,26 @@ def bin_submissions():
     Returns:
         JSON: [{eval_id, username, score, submission_name, created_at}, ...]
     """
-    metric = request.args.get('metric')
-    bin_min = request.args.get('bin_min')
-    bin_max = request.args.get('bin_max')
-    crop = request.args.get('crop', '')
-    organelle = request.args.get('organelle', '')
+    metric = request.args.get("metric")
+    bin_min = request.args.get("bin_min")
+    bin_max = request.args.get("bin_max")
+    crop = request.args.get("crop", "")
+    organelle = request.args.get("organelle", "")
 
     if not metric or bin_min is None or bin_max is None:
-        return jsonify({'error': 'metric, bin_min, and bin_max parameters required'}), 400
+        return (
+            jsonify({"error": "metric, bin_min, and bin_max parameters required"}),
+            400,
+        )
 
     try:
         bin_min = float(bin_min)
         bin_max = float(bin_max)
     except ValueError:
-        return jsonify({'error': 'bin_min and bin_max must be numeric'}), 400
+        return jsonify({"error": "bin_min and bin_max must be numeric"}), 400
 
     # Determine which dataframe to use
-    if metric in ['overall_score', 'overall_instance_score', 'overall_semantic_score']:
+    if metric in ["overall_score", "overall_instance_score", "overall_semantic_score"]:
         df = df_aggregate
         crop = None
         organelle = None
@@ -163,15 +174,14 @@ def bin_submissions():
 
     try:
         submissions = get_submissions_in_bin(
-            df, metric, bin_min, bin_max,
-            crop=crop, organelle=organelle
+            df, metric, bin_min, bin_max, crop=crop, organelle=organelle
         )
         return jsonify(submissions)
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return jsonify({"error": str(e)}), 500
 
 
-@app.route('/api/neuroglancer_url')
+@app.route("/api/neuroglancer_url")
 def neuroglancer_url():
     """
     Generate Neuroglancer viewer URL for a specific evaluation.
@@ -184,42 +194,51 @@ def neuroglancer_url():
     Returns:
         JSON: {url: "http://localhost:8080/#!{token}"} or {error: "..."}
     """
-    eval_id = request.args.get('eval_id')
-    crop = request.args.get('crop')
-    organelle = request.args.get('organelle', '')
+    eval_id = request.args.get("eval_id")
+    crop = request.args.get("crop")
+    organelle = request.args.get("organelle", "")
 
     if not eval_id or not crop:
-        return jsonify({'error': 'eval_id and crop parameters required'}), 400
+        return jsonify({"error": "eval_id and crop parameters required"}), 400
 
     try:
         eval_id = int(eval_id)
     except ValueError:
-        return jsonify({'error': 'eval_id must be numeric'}), 400
+        return jsonify({"error": "eval_id must be numeric"}), 400
 
     # Check if crop is valid (not empty filter value)
-    if crop == '':
-        return jsonify({'error': 'Cannot create Neuroglancer viewer without specific crop'}), 400
+    if crop == "":
+        return (
+            jsonify(
+                {"error": "Cannot create Neuroglancer viewer without specific crop"}
+            ),
+            400,
+        )
 
     try:
         url = create_viewer_url(
-            eval_id, crop, organelle,
-            base_data_path=BASE_DATA_PATH,
+            eval_id,
+            crop,
+            organelle,
+            gt_data_path=GT_DATA_PATH,
+            raw_data_path=RAW_DATA_PATH,
             evaluations_df=df_evaluations,
-            results_df=df_results
+            results_df=df_results,
         )
 
         if url:
-            return jsonify({'url': url})
+            return jsonify({"url": url})
         else:
-            return jsonify({'error': 'Failed to create Neuroglancer viewer'}), 500
+            return jsonify({"error": "Failed to create Neuroglancer viewer"}), 500
 
     except Exception as e:
         import traceback
+
         traceback.print_exc()
-        return jsonify({'error': str(e)}), 500
+        return jsonify({"error": str(e)}), 500
 
 
-@app.route('/api/evaluation_info/<int:eval_id>')
+@app.route("/api/evaluation_info/<int:eval_id>")
 def evaluation_info(eval_id):
     """
     Get detailed information about an evaluation.
@@ -231,34 +250,45 @@ def evaluation_info(eval_id):
         JSON: Evaluation metadata
     """
     try:
-        eval_row = df_evaluations[df_evaluations['evaluation_id'] == eval_id]
+        eval_row = df_evaluations[df_evaluations["evaluation_id"] == eval_id]
 
         if eval_row.empty:
-            return jsonify({'error': f'Evaluation {eval_id} not found'}), 404
+            return jsonify({"error": f"Evaluation {eval_id} not found"}), 404
 
         info = eval_row.iloc[0].to_dict()
 
         # Convert numpy types to Python types for JSON serialization
         for key, value in info.items():
-            if hasattr(value, 'item'):
+            if hasattr(value, "item"):
                 info[key] = value.item()
 
         return jsonify(info)
 
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return jsonify({"error": str(e)}), 500
 
 
-if __name__ == '__main__':
+def open_browser(url="http://localhost:5000"):
+    """Open the web browser after a short delay."""
+    import time
+
+    time.sleep(1.5)  # Wait for server to start
+    webbrowser.open(url)
+
+
+if __name__ == "__main__":
     # Initialize data before starting server
     init_data()
 
     # Run Flask app
-    print("\n" + "="*60)
+    print("\n" + "=" * 60)
     print("Starting Cellmap Challenge Results Viewer")
-    print("="*60)
+    print("=" * 60)
     print(f"Web interface: http://localhost:5000")
     print(f"Neuroglancer viewer: http://localhost:8080")
-    print("="*60 + "\n")
+    print("=" * 60 + "\n")
 
-    app.run(debug=True, host='0.0.0.0', port=5000, threaded=True)
+    # # Open browser in a separate thread
+    # threading.Thread(target=open_browser, daemon=True).start()
+
+    app.run(debug=True, host="0.0.0.0", port=5000, threaded=True, use_reloader=False)

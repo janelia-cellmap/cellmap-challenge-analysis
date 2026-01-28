@@ -12,6 +12,9 @@ let currentFilters = {
 };
 
 let currentHistogramData = null;
+let currentSubmissions = [];
+let currentSortColumn = 'score';
+let currentSortDirection = 'desc';
 
 /**
  * Initialize the application on page load
@@ -233,6 +236,106 @@ async function handleHistogramClick(data) {
 }
 
 /**
+ * Sort submissions by a given column
+ */
+function sortSubmissions(column) {
+    // Toggle direction if clicking the same column
+    if (currentSortColumn === column) {
+        currentSortDirection = currentSortDirection === 'asc' ? 'desc' : 'asc';
+    } else {
+        currentSortColumn = column;
+        currentSortDirection = column === 'score' ? 'desc' : 'asc'; // Default desc for score, asc for others
+    }
+
+    // Sort the submissions
+    currentSubmissions.sort((a, b) => {
+        let aVal = a[column];
+        let bVal = b[column];
+
+        // Handle numeric vs string comparison
+        if (typeof aVal === 'number' && typeof bVal === 'number') {
+            return currentSortDirection === 'asc' ? aVal - bVal : bVal - aVal;
+        } else {
+            // String comparison
+            aVal = String(aVal || '').toLowerCase();
+            bVal = String(bVal || '').toLowerCase();
+            if (currentSortDirection === 'asc') {
+                return aVal < bVal ? -1 : aVal > bVal ? 1 : 0;
+            } else {
+                return bVal < aVal ? -1 : bVal > aVal ? 1 : 0;
+            }
+        }
+    });
+
+    // Re-render the table
+    renderSubmissionsTable();
+}
+
+/**
+ * Render the submissions table with current sort order
+ */
+function renderSubmissionsTable() {
+    const tbody = document.getElementById('submissions-tbody');
+    const thead = document.querySelector('#submissions-table thead tr');
+
+    // Update sort indicators in header
+    const columnMap = {
+        'eval_id': 0,
+        'username': 1,
+        'submission_name': 2,
+        'score': 3,
+        'crop': 4,
+        'organelle': 5,
+        'status': 6,
+        'created_at': 7
+    };
+
+    // Clear all sort indicators
+    thead.querySelectorAll('th').forEach(th => {
+        th.style.cursor = 'pointer';
+        const existingArrow = th.querySelector('.sort-arrow');
+        if (existingArrow) {
+            existingArrow.remove();
+        }
+    });
+
+    // Add sort indicator to current column
+    const columnIndex = columnMap[currentSortColumn];
+    if (columnIndex !== undefined) {
+        const th = thead.querySelectorAll('th')[columnIndex];
+        const arrow = document.createElement('span');
+        arrow.className = 'sort-arrow';
+        arrow.textContent = currentSortDirection === 'asc' ? ' ▲' : ' ▼';
+        th.appendChild(arrow);
+    }
+
+    // Render table rows
+    if (currentSubmissions.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center">No submissions found in this range</td></tr>';
+    } else {
+        tbody.innerHTML = currentSubmissions.map(sub => `
+            <tr>
+                <td><strong>eval_${sub.eval_id}</strong></td>
+                <td>${sub.username || 'Unknown'}</td>
+                <td>${sub.submission_name || 'N/A'}</td>
+                <td><span class="badge bg-primary">${sub.score.toFixed(4)}</span></td>
+                <td>${sub.crop || 'N/A'}</td>
+                <td>${sub.organelle || 'N/A'}</td>
+                <td>${sub.status || 'N/A'}</td>
+                <td>${sub.created_at || 'N/A'}</td>
+                <td>
+                    <button class="btn btn-sm btn-success"
+                            onclick="openNeuroglancer(${sub.eval_id}, '${sub.crop}', '${sub.organelle}')"
+                            ${!sub.crop || !sub.organelle ? 'disabled' : ''}>
+                        View in Neuroglancer
+                    </button>
+                </td>
+            </tr>
+        `).join('');
+    }
+}
+
+/**
  * Load and display submissions in a bin
  */
 async function loadBinSubmissions(binMin, binMax) {
@@ -267,39 +370,41 @@ async function loadBinSubmissions(binMin, binMax) {
 
         console.log(`Found ${submissions.length} submissions in bin`);
 
+        // Store submissions globally and reset sort
+        currentSubmissions = submissions;
+        currentSortColumn = 'score';
+        currentSortDirection = 'desc';
+
         // Update bin info
         binInfo.textContent = `Showing ${submissions.length} submission(s) with ${currentFilters.metric.replace(/_/g, ' ')} in range [${binMin.toFixed(3)}, ${binMax.toFixed(3)}]`;
 
-        // Populate table
-        if (submissions.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="9" class="text-center">No submissions found in this range</td></tr>';
-        } else {
-            tbody.innerHTML = submissions.map(sub => `
-                <tr>
-                    <td><strong>eval_${sub.eval_id}</strong></td>
-                    <td>${sub.username || 'Unknown'}</td>
-                    <td>${sub.submission_name || 'N/A'}</td>
-                    <td><span class="badge bg-primary">${sub.score.toFixed(4)}</span></td>
-                    <td>${sub.crop || 'N/A'}</td>
-                    <td>${sub.organelle || 'N/A'}</td>
-                    <td>${sub.status || 'N/A'}</td>
-                    <td>${sub.created_at || 'N/A'}</td>
-                    <td>
-                        <button class="btn btn-sm btn-success"
-                                onclick="openNeuroglancer(${sub.eval_id}, '${sub.crop}', '${sub.organelle}')"
-                                ${!sub.crop || !sub.organelle ? 'disabled' : ''}>
-                            View in Neuroglancer
-                        </button>
-                    </td>
-                </tr>
-            `).join('');
-        }
+        // Set up click handlers for table headers
+        setupTableSorting();
+
+        // Render table
+        renderSubmissionsTable();
 
     } catch (error) {
         console.error('Error loading bin submissions:', error);
         binInfo.textContent = `Error: ${error.message}`;
         tbody.innerHTML = `<tr><td colspan="9" class="text-center text-danger">Failed to load submissions</td></tr>`;
     }
+}
+
+/**
+ * Set up click handlers for table column headers
+ */
+function setupTableSorting() {
+    const thead = document.querySelector('#submissions-table thead tr');
+    const headers = thead.querySelectorAll('th');
+    const columns = ['eval_id', 'username', 'submission_name', 'score', 'crop', 'organelle', 'status', 'created_at'];
+
+    headers.forEach((th, index) => {
+        if (index < columns.length) { // Don't add to "Actions" column
+            th.style.cursor = 'pointer';
+            th.onclick = () => sortSubmissions(columns[index]);
+        }
+    });
 }
 
 /**

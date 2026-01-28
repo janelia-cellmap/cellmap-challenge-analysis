@@ -94,9 +94,24 @@ h1.display-4 {
     z-index: 10;
 }
 
+.table thead th {
+    user-select: none;
+}
+
+.table thead th[style*="cursor: pointer"]:hover {
+    background-color: rgba(0, 123, 255, 0.1);
+    transition: background-color 0.2s ease;
+}
+
+.table thead th .sort-arrow {
+    display: inline-block;
+    margin-left: 0.25rem;
+    font-size: 0.8rem;
+    color: #007bff;
+}
+
 .table-hover tbody tr:hover {
     background-color: rgba(0, 123, 255, 0.05);
-    cursor: pointer;
 }
 
 .table td, .table th {
