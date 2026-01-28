@@ -223,13 +223,20 @@ async function handleHistogramClick(data) {
 
     const point = data.points[0];
     const binCenter = point.x;
-    const binWidth = currentHistogramData.bin_width;
 
-    // Calculate bin range
-    const binMin = binCenter - binWidth / 2;
-    const binMax = binCenter + binWidth / 2;
+    // Find the bin index by matching the clicked center to our stored bin centers
+    const binIndex = currentHistogramData.bins.findIndex(b => Math.abs(b - binCenter) < 1e-10);
 
-    console.log(`Clicked bin: [${binMin}, ${binMax}]`);
+    if (binIndex === -1) {
+        console.error('Could not find matching bin for clicked point');
+        return;
+    }
+
+    // Use the actual bin edges instead of reconstructing them
+    const binMin = currentHistogramData.bin_edges[binIndex];
+    const binMax = currentHistogramData.bin_edges[binIndex + 1];
+
+    console.log(`Clicked bin ${binIndex}: [${binMin}, ${binMax}]`);
 
     // Fetch submissions in this bin
     await loadBinSubmissions(binMin, binMax);

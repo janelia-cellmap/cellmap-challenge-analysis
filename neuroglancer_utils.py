@@ -235,23 +235,46 @@ def create_viewer_url(
                     first_shape = tuple(gt_array.shape)
                     s.dimensions = first_dimensions
 
-                # Add GT layer for this organelle
-                s.layers[f"gt_{org}"] = neuroglancer.SegmentationLayer(
+                # Add GT layer for this organelle (green color)
+                # Using ImageLayer instead of SegmentationLayer for custom color control
+                gt_layer = neuroglancer.ImageLayer(
                     source=neuroglancer.LocalVolume(
                         data=gt_array,
                         voxel_offset=gt_offset,
                         dimensions=first_dimensions,
-                    )
+                    ),
+                    shader="""
+void main() {
+  float value = toNormalized(getDataValue(0));
+  if (value > 0.0) {
+    emitRGB(vec3(0.0, 1.0, 0.0));  // Green for GT
+  } else {
+    emitTransparent();
+  }
+}
+"""
                 )
+                s.layers[f"gt_{org}"] = gt_layer
 
-                # Add prediction layer for this organelle
-                s.layers[f"pred_{org}"] = neuroglancer.SegmentationLayer(
+                # Add prediction layer for this organelle (magenta color)
+                pred_layer = neuroglancer.ImageLayer(
                     source=neuroglancer.LocalVolume(
                         data=pred_array,
                         voxel_offset=pred_offset,
                         dimensions=first_dimensions,
-                    )
+                    ),
+                    shader="""
+void main() {
+  float value = toNormalized(getDataValue(0));
+  if (value > 0.0) {
+    emitRGB(vec3(1.0, 0.0, 1.0));  // Magenta for predictions
+  } else {
+    emitTransparent();
+  }
+}
+"""
                 )
+                s.layers[f"pred_{org}"] = pred_layer
 
             if (
                 first_dimensions is None
@@ -262,27 +285,14 @@ def create_viewer_url(
                 print("No valid organelle data could be loaded")
                 return None
 
-            # Set layout based on number of organelles
-            if len(organelles) == 1:
-                # Single organelle: side-by-side GT and prediction
-                s.layout = neuroglancer.row_layout(
-                    [
-                        neuroglancer.LayerGroupViewer(
-                            layers=[f"gt_{organelles[0]}"]
-                        ),
-                        neuroglancer.LayerGroupViewer(
-                            layers=[f"pred_{organelles[0]}"]
-                        ),
-                    ]
-                )
-            else:
-                # Multiple organelles: show all layers in a single viewer
-                all_layers = []
-                for org in organelles:
-                    all_layers.extend([f"gt_{org}", f"pred_{org}"])
-                s.layout = neuroglancer.row_layout(
-                    [neuroglancer.LayerGroupViewer(layers=all_layers)]
-                )
+            # Set layout: show GT and predictions in the same pane with opposing colors
+            # This allows direct visual comparison of overlaps and differences
+            all_layers = []
+            for org in organelles:
+                all_layers.extend([f"gt_{org}", f"pred_{org}"])
+            s.layout = neuroglancer.row_layout(
+                [neuroglancer.LayerGroupViewer(layers=all_layers)]
+            )
 
             # Set initial position to center of volume (this resets field of view for each crop)
             center_position = [

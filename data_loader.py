@@ -330,9 +330,19 @@ def get_submissions_in_bin(df, metric, bin_min, bin_max, crop=None, organelle=No
     filtered["_metric_value"] = values
 
     # Filter by bin range
-    in_bin = filtered[
-        (filtered["_metric_value"] >= bin_min) & (filtered["_metric_value"] < bin_max)
-    ]
+    # To match numpy histogram behavior, check if this might be the last bin
+    # by seeing if any values equal bin_max (last bin includes right edge)
+    max_value = filtered["_metric_value"].max()
+    if max_value == bin_max:
+        # This is the last bin, include the right edge
+        in_bin = filtered[
+            (filtered["_metric_value"] >= bin_min) & (filtered["_metric_value"] <= bin_max)
+        ]
+    else:
+        # Regular bin, exclude right edge
+        in_bin = filtered[
+            (filtered["_metric_value"] >= bin_min) & (filtered["_metric_value"] < bin_max)
+        ]
 
     # Format results
     results = []
