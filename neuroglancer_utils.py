@@ -29,10 +29,7 @@ def get_zarr_path(
         row = db[db["evaluation_id"] == evaluation_id]
         zarr_path = UPath(row["data_path"].values[0]).with_suffix(".zarr")
     else:
-        if results_path is None:
-            zarr_path = UPath(csc.TRUTH_PATH).with_suffix(".zarr")
-        else:
-            zarr_path = UPath(results_path).with_suffix(".zarr")
+        zarr_path = UPath(results_path).with_suffix(".zarr")
 
     return os.path.join(
         *[x for x in (zarr_path.as_posix(), crop, label) if x is not None]
@@ -178,7 +175,7 @@ def load_raw_data(crop, raw_data_path):
             zarr_path = raw_data_path.format(dataset_name=dataset_name)
         else:
             # Fallback: try common patterns
-            zarr_path = f"{raw_data_path}/{dataset_name}/{dataset_name}.zarr/recon-1/em/fibsem-uint8"
+            zarr_path = f"{raw_data_path}/{dataset_name}/{dataset_name}.zarr/recon-1/em/fibsem-uint8/s0"
 
         # Load the array
         arr, voxel_size, offset = load_zarr_array(zarr_path)
@@ -277,7 +274,7 @@ def create_viewer_url(
                 # Add raw data layer
                 s.layers["raw"] = neuroglancer.ImageLayer(
                     source=neuroglancer.LocalVolume(
-                        data=raw_array[:],
+                        data=raw_array,
                         voxel_offset=raw_offset,
                         dimensions=first_dimensions,
                     )
@@ -333,7 +330,7 @@ def create_viewer_url(
                 # Add GT layer for this organelle
                 s.layers[f"gt_{org}"] = neuroglancer.SegmentationLayer(
                     source=neuroglancer.LocalVolume(
-                        data=gt_array[:],
+                        data=gt_array,
                         voxel_offset=gt_offset,
                         dimensions=first_dimensions,
                     )
@@ -342,7 +339,7 @@ def create_viewer_url(
                 # Add prediction layer for this organelle
                 s.layers[f"pred_{org}"] = neuroglancer.SegmentationLayer(
                     source=neuroglancer.LocalVolume(
-                        data=pred_array[:],
+                        data=pred_array,
                         voxel_offset=pred_offset,
                         dimensions=first_dimensions,
                     )
