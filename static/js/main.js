@@ -322,8 +322,16 @@ function renderSubmissionsTable() {
     } else {
         tbody.innerHTML = currentSubmissions.map(sub => `
             <tr>
-                <td><strong>eval_${sub.eval_id}</strong></td>
-                <td>${sub.username || 'Unknown'}</td>
+                <td>
+                    <a href="/leaderboard?eval_id=${sub.eval_id}" target="_blank" class="text-decoration-none fw-bold">
+                        eval_${sub.eval_id}
+                    </a>
+                </td>
+                <td>
+                    <a href="/leaderboard?username=${encodeURIComponent(sub.username || 'Unknown')}" target="_blank" class="text-decoration-none">
+                        ${sub.username || 'Unknown'}
+                    </a>
+                </td>
                 <td>${sub.submission_name || 'N/A'}</td>
                 <td><span class="badge bg-primary">${sub.score.toFixed(4)}</span></td>
                 <td>${sub.crop || 'N/A'}</td>

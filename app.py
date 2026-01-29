@@ -6,6 +6,7 @@ from flask import Flask, render_template, jsonify, request
 from flask_cors import CORS
 import webbrowser
 import threading
+import pandas as pd
 
 # Import local modules
 from data_loader import (
@@ -68,6 +69,12 @@ def init_data():
 def index():
     """Serve the main page."""
     return render_template("index.html")
+
+
+@app.route("/leaderboard")
+def leaderboard_page():
+    """Serve the leaderboard page."""
+    return render_template("leaderboard.html")
 
 
 @app.route("/api/filters")
@@ -263,6 +270,74 @@ def evaluation_info(eval_id):
         return jsonify(info)
 
     except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/leaderboard")
+def leaderboard():
+    """
+    Get leaderboard data with optional filtering by eval_id or username.
+
+    Query params:
+        - eval_id: Filter by evaluation ID (optional)
+        - username: Filter by username (optional)
+        - metric: Metric to include in results (optional)
+
+    Returns:
+        JSON: List of submissions with scores across all crops/organelles
+    """
+    eval_id_param = request.args.get("eval_id")
+    username_param = request.args.get("username")
+    metric = request.args.get("metric", "")
+
+    try:
+        # Start with results dataframe
+        filtered_df = df_results.copy()
+
+        # Apply filters
+        if eval_id_param:
+            try:
+                eval_id_int = int(eval_id_param)
+                filtered_df = filtered_df[filtered_df["evaluation_id"] == eval_id_int]
+            except ValueError:
+                return jsonify({"error": "eval_id must be numeric"}), 400
+
+        if username_param:
+            filtered_df = filtered_df[filtered_df["username"] == username_param]
+
+        if filtered_df.empty:
+            return jsonify([])
+
+        # Convert to list of records for JSON serialization
+        records = []
+        for _, row in filtered_df.iterrows():
+            record = {
+                "eval_id": int(row["evaluation_id"]) if "evaluation_id" in row else None,
+                "username": str(row["username"]) if "username" in row else "Unknown",
+                "submission_name": str(row["submission_name"]) if "submission_name" in row else "N/A",
+                "crop": str(row["crop"]) if "crop" in row else "N/A",
+                "organelle": str(row["organelle"]) if "organelle" in row else "N/A",
+                "status": str(row["status"]) if "status" in row else "N/A",
+                "created_at": str(row["created_at"]) if "created_at" in row else "N/A",
+            }
+
+            # Add the requested metric or a default set of metrics
+            if metric and metric in row:
+                record["score"] = float(row[metric]) if not pd.isna(row[metric]) else None
+                record["metric_name"] = metric
+            else:
+                # Include multiple common metrics
+                for m in ["clDice", "clDiceMultiple", "VOCMultiple", "VOC"]:
+                    if m in row and not pd.isna(row[m]):
+                        record[m] = float(row[m])
+
+            records.append(record)
+
+        return jsonify(records)
+
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
         return jsonify({"error": str(e)}), 500
 
 
