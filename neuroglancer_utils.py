@@ -101,6 +101,9 @@ def load_zarr_array(zarr_path):
         else:
             offset = list(offset)
 
+        # Convert offset to voxel units
+        offset = [int(o / v) for o, v in zip(offset, voxel_size)]
+
         return arr, voxel_size, offset
 
     except Exception as e:
