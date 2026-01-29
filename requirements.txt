@@ -4,4 +4,4 @@ pandas>=1.5.0
 numpy>=1.24.0
 neuroglancer>=2.0.0
 zarr<3.0.0
-upath>=0.1.0
+universal-pathlib>=0.1.0

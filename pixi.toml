@@ -1,0 +1,21 @@
+[workspace]
+name = "cellmap-challenge-analysis"
+version = "0.1.0"
+description = "Cellmap Challenge Results Viewer"
+channels = ["conda-forge"]
+platforms = ["linux-64", "osx-64", "osx-arm64"]
+
+[dependencies]
+python = ">=3.9,<3.14"
+
+[pypi-dependencies]
+flask = ">=2.3.0"
+flask-cors = ">=4.0.0"
+pandas = ">=1.5.0"
+numpy = ">=1.24.0"
+neuroglancer = ">=2.0.0"
+zarr = "<3.0.0"
+universal-pathlib = ">=0.1.0"
+
+[tasks]
+start = "python app.py"

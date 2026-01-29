@@ -1,4 +1,5 @@
 #!/bin/bash
+
 # Start script for Cellmap Challenge Results Viewer
 
 echo "======================================================================"
