@@ -258,3 +258,65 @@ footer, .row.mt-5 {
     padding-left: 15px;
     padding-right: 15px;
 }
+
+/* Active Filters Panel */
+#active-filters-panel {
+    animation: slideIn 0.3s ease-out;
+}
+
+.filter-badge {
+    display: inline-flex;
+    align-items: center;
+    background-color: #17a2b8;
+    color: white;
+    padding: 0.5rem 0.75rem;
+    border-radius: 20px;
+    font-size: 0.9rem;
+    font-weight: 500;
+    gap: 0.5rem;
+}
+
+.filter-badge .filter-label {
+    font-weight: 600;
+}
+
+.filter-badge .filter-value {
+    font-weight: 400;
+}
+
+.filter-badge .remove-filter {
+    background: rgba(255, 255, 255, 0.3);
+    border: none;
+    color: white;
+    border-radius: 50%;
+    width: 20px;
+    height: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 1rem;
+    line-height: 1;
+    padding: 0;
+    transition: background 0.2s ease;
+}
+
+.filter-badge .remove-filter:hover {
+    background: rgba(255, 255, 255, 0.5);
+}
+
+.gap-2 {
+    gap: 0.5rem !important;
+}
+
+/* Filter link styling */
+.filter-link {
+    color: #0066cc;
+    font-weight: 500;
+    transition: color 0.2s ease;
+}
+
+.filter-link:hover {
+    color: #004499;
+    text-decoration: underline !important;
+}

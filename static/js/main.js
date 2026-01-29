@@ -8,13 +8,16 @@ let currentFilters = {
     metric: 'overall_score',
     crop: '',
     organelle: '',
-    excludeMissing: true
+    excludeMissing: true,
+    evalId: null,
+    username: null
 };
 
 let currentHistogramData = null;
 let currentSubmissions = [];
 let currentSortColumn = 'score';
 let currentSortDirection = 'desc';
+let currentBinEdges = null;
 
 /**
  * Initialize the application on page load
@@ -141,6 +144,16 @@ async function updateHistogram() {
             organelle: currentFilters.organelle,
             exclude_missing: currentFilters.excludeMissing
         });
+
+        // Add eval_id filter if present
+        if (currentFilters.evalId !== null) {
+            params.append('eval_id', currentFilters.evalId);
+        }
+
+        // Add username filter if present
+        if (currentFilters.username !== null) {
+            params.append('username', currentFilters.username);
+        }
 
         const response = await fetch(`/api/histogram_data?${params}`);
         const data = await response.json();
@@ -323,12 +336,16 @@ function renderSubmissionsTable() {
         tbody.innerHTML = currentSubmissions.map(sub => `
             <tr>
                 <td>
-                    <a href="/leaderboard?eval_id=${sub.eval_id}" target="_blank" class="text-decoration-none fw-bold">
+                    <a href="#"
+                       onclick="filterByEvalId(${sub.eval_id}); return false;"
+                       class="text-decoration-none fw-bold filter-link">
                         eval_${sub.eval_id}
                     </a>
                 </td>
                 <td>
-                    <a href="/leaderboard?username=${encodeURIComponent(sub.username || 'Unknown')}" target="_blank" class="text-decoration-none">
+                    <a href="#"
+                       onclick="filterByUsername('${escapeHtml(sub.username || 'Unknown')}'); return false;"
+                       class="text-decoration-none filter-link">
                         ${sub.username || 'Unknown'}
                     </a>
                 </td>
@@ -354,6 +371,9 @@ function renderSubmissionsTable() {
  * Load and display submissions in a bin
  */
 async function loadBinSubmissions(binMin, binMax) {
+    // Store current bin edges for potential reload
+    currentBinEdges = { min: binMin, max: binMax };
+
     const drillDownDiv = document.getElementById('drill-down');
     const binInfo = document.getElementById('bin-info');
     const tbody = document.getElementById('submissions-tbody');
@@ -375,6 +395,16 @@ async function loadBinSubmissions(binMin, binMax) {
             crop: currentFilters.crop,
             organelle: currentFilters.organelle
         });
+
+        // Add eval_id filter if present
+        if (currentFilters.evalId !== null) {
+            params.append('eval_id', currentFilters.evalId);
+        }
+
+        // Add username filter if present
+        if (currentFilters.username !== null) {
+            params.append('username', currentFilters.username);
+        }
 
         const response = await fetch(`/api/bin_submissions?${params}`);
         const submissions = await response.json();
@@ -427,6 +457,7 @@ function setupTableSorting() {
  */
 function closeDrillDown() {
     document.getElementById('drill-down').style.display = 'none';
+    currentBinEdges = null;
 }
 
 /**
@@ -476,4 +507,112 @@ async function openNeuroglancer(evalId, crop, organelle) {
         button.textContent = originalText;
         button.disabled = false;
     }
+}
+
+/**
+ * Filter view by evaluation ID
+ */
+async function filterByEvalId(evalId) {
+    console.log(`Applying filter: eval_id=${evalId}`);
+    currentFilters.evalId = evalId;
+    currentFilters.username = null;  // Clear username (mutually exclusive)
+    updateActiveFiltersDisplay();
+    await updateHistogram();
+    await reloadCurrentBinIfOpen();
+}
+
+/**
+ * Filter view by username
+ */
+async function filterByUsername(username) {
+    console.log(`Applying filter: username=${username}`);
+    currentFilters.username = username;
+    currentFilters.evalId = null;  // Clear evalId (mutually exclusive)
+    updateActiveFiltersDisplay();
+    await updateHistogram();
+    await reloadCurrentBinIfOpen();
+}
+
+/**
+ * Clear a specific filter
+ */
+async function clearFilter(filterType) {
+    console.log(`Clearing filter: ${filterType}`);
+    if (filterType === 'evalId') {
+        currentFilters.evalId = null;
+    } else if (filterType === 'username') {
+        currentFilters.username = null;
+    }
+    updateActiveFiltersDisplay();
+    await updateHistogram();
+    await reloadCurrentBinIfOpen();
+}
+
+/**
+ * Clear all active filters (eval_id and username)
+ */
+async function clearAllActiveFilters() {
+    console.log('Clearing all active filters');
+    currentFilters.evalId = null;
+    currentFilters.username = null;
+    updateActiveFiltersDisplay();
+    await updateHistogram();
+    closeDrillDown();
+}
+
+/**
+ * Update the active filters display
+ */
+function updateActiveFiltersDisplay() {
+    const panel = document.getElementById('active-filters-panel');
+    const container = document.getElementById('active-filters-container');
+
+    const badges = [];
+
+    if (currentFilters.evalId !== null) {
+        badges.push(`
+            <div class="filter-badge">
+                <span class="filter-label">Evaluation ID:</span>
+                <span class="filter-value">eval_${currentFilters.evalId}</span>
+                <button class="remove-filter" onclick="clearFilter('evalId')" title="Remove filter">×</button>
+            </div>
+        `);
+    }
+
+    if (currentFilters.username !== null) {
+        badges.push(`
+            <div class="filter-badge">
+                <span class="filter-label">Username:</span>
+                <span class="filter-value">${escapeHtml(currentFilters.username)}</span>
+                <button class="remove-filter" onclick="clearFilter('username')" title="Remove filter">×</button>
+            </div>
+        `);
+    }
+
+    // Show/hide panel
+    if (badges.length > 0) {
+        container.innerHTML = badges.join('');
+        panel.style.display = 'block';
+    } else {
+        panel.style.display = 'none';
+    }
+}
+
+/**
+ * Reload current bin if drill-down is open
+ */
+async function reloadCurrentBinIfOpen() {
+    const drillDown = document.getElementById('drill-down');
+    if (drillDown.style.display !== 'none' && currentBinEdges) {
+        await loadBinSubmissions(currentBinEdges.min, currentBinEdges.max);
+    }
+}
+
+/**
+ * Helper to escape HTML in strings
+ */
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
 }

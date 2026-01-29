@@ -236,20 +236,31 @@ def compute_metric_series(df, metric_or_expr):
     return s.astype(float)
 
 
-def filter_dataframe(df, crop=None, organelle=None):
+def filter_dataframe(df, crop=None, organelle=None, eval_id=None, username=None):
     """
-    Filter DataFrame by crop and/or organelle.
+    Filter DataFrame by crop, organelle, eval_id, and/or username.
 
     Args:
         df: pandas DataFrame
         crop: Crop name to filter by (optional)
         organelle: Organelle name to filter by (optional)
+        eval_id: Evaluation ID to filter by (optional)
+        username: Username to filter by (optional)
 
     Returns:
         Filtered pandas DataFrame
     """
     result = df.copy()
 
+    # Apply eval_id filter first (most restrictive)
+    if eval_id is not None:
+        result = result[result["evaluation_id"] == int(eval_id)]
+
+    # Apply username filter
+    if username and username != "":
+        result = result[result["username"] == username]
+
+    # Apply existing crop/organelle filters
     if crop and crop != "":
         result = result[result["crop"] == crop]
 
@@ -260,7 +271,8 @@ def filter_dataframe(df, crop=None, organelle=None):
 
 
 def compute_histogram_data(
-    df, metric, crop=None, organelle=None, bins=20, exclude_missing=True
+    df, metric, crop=None, organelle=None, bins=20, exclude_missing=True,
+    eval_id=None, username=None
 ):
     """
     Compute histogram data for a given metric with filters.
@@ -272,12 +284,14 @@ def compute_histogram_data(
         organelle: Organelle filter (optional)
         bins: Number of histogram bins
         exclude_missing: Whether to exclude missing values
+        eval_id: Evaluation ID filter (optional)
+        username: Username filter (optional)
 
     Returns:
         dict: {bins: [...], counts: [...], bin_edges: [...]}
     """
     # Filter data
-    filtered = filter_dataframe(df, crop, organelle)
+    filtered = filter_dataframe(df, crop, organelle, eval_id, username)
 
     # Exclude missing if requested
     if exclude_missing and "is_missing" in filtered.columns:
@@ -307,7 +321,8 @@ def compute_histogram_data(
     }
 
 
-def get_submissions_in_bin(df, metric, bin_min, bin_max, crop=None, organelle=None):
+def get_submissions_in_bin(df, metric, bin_min, bin_max, crop=None, organelle=None,
+                          eval_id=None, username=None):
     """
     Get submissions with metric values in a specific bin range.
 
@@ -318,12 +333,14 @@ def get_submissions_in_bin(df, metric, bin_min, bin_max, crop=None, organelle=No
         bin_max: Maximum bin value
         crop: Crop filter (optional)
         organelle: Organelle filter (optional)
+        eval_id: Evaluation ID filter (optional)
+        username: Username filter (optional)
 
     Returns:
         list: Submission records with eval_id, username, score, etc.
     """
     # Filter data
-    filtered = filter_dataframe(df, crop, organelle)
+    filtered = filter_dataframe(df, crop, organelle, eval_id, username)
 
     # Get metric values
     values = compute_metric_series(filtered, metric)
