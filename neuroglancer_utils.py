@@ -51,6 +51,11 @@ def initialize_neuroglancer_server(bind_address="127.0.0.1", port=8080):
 
     if _neuroglancer_server is None:
         neuroglancer.set_server_bind_address(bind_address, bind_port=port)
+        # Create a viewer to force the HTTP server to start immediately.
+        # Without this, the server only starts on the first Viewer() call
+        # inside create_viewer_url(), causing a race condition where the URL
+        # is opened before the server is ready to accept connections.
+        _viewer = neuroglancer.Viewer()
         _neuroglancer_server = True
         print(f"Neuroglancer server initialized on {bind_address}:{port}")
 
@@ -223,7 +228,7 @@ def create_viewer_url(
                     )
                     continue
 
-                # Set dimensions from first successful organelle load (if not already set by raw data)
+                # Set dimensions from first successful organelle load
                 if first_dimensions is None:
                     first_dimensions = neuroglancer.CoordinateSpace(
                         names=["z", "y", "x"],
