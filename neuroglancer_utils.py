@@ -235,44 +235,23 @@ def create_viewer_url(
                     first_shape = tuple(gt_array.shape)
                     s.dimensions = first_dimensions
 
-                # Add GT layer for this organelle (green color)
-                # Using ImageLayer instead of SegmentationLayer for custom color control
-                gt_layer = neuroglancer.ImageLayer(
+                # Add GT layer for this organelle as segmentation layer
+                gt_layer = neuroglancer.SegmentationLayer(
                     source=neuroglancer.LocalVolume(
                         data=gt_array,
                         voxel_offset=gt_offset,
                         dimensions=first_dimensions,
                     ),
-                    shader="""
-void main() {
-  float value = toNormalized(getDataValue(0));
-  if (value > 0.0) {
-    emitRGB(vec3(0.0, 1.0, 0.0));  // Green for GT
-  } else {
-    emitTransparent();
-  }
-}
-"""
                 )
                 s.layers[f"gt_{org}"] = gt_layer
 
-                # Add prediction layer for this organelle (magenta color)
-                pred_layer = neuroglancer.ImageLayer(
+                # Add prediction layer for this organelle as segmentation layer
+                pred_layer = neuroglancer.SegmentationLayer(
                     source=neuroglancer.LocalVolume(
                         data=pred_array,
                         voxel_offset=pred_offset,
                         dimensions=first_dimensions,
                     ),
-                    shader="""
-void main() {
-  float value = toNormalized(getDataValue(0));
-  if (value > 0.0) {
-    emitRGB(vec3(1.0, 0.0, 1.0));  // Magenta for predictions
-  } else {
-    emitTransparent();
-  }
-}
-"""
                 )
                 s.layers[f"pred_{org}"] = pred_layer
 
