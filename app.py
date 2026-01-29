@@ -42,6 +42,9 @@ def init_data():
     """Load all data on startup."""
     global df_results, df_aggregate, df_evaluations, filter_options, crop_to_dataset
 
+    print("Initializing Neuroglancer server...")
+    initialize_neuroglancer_server()
+
     print("Loading evaluation results...")
     df_res, df_agg = load_eval_results(RESULTS_DIR)
 
@@ -64,9 +67,6 @@ def init_data():
     print("Loading crop manifest for EM data...")
     crop_to_dataset = load_crop_manifest()
     print(f"Loaded crop-to-dataset mapping for {len(crop_to_dataset)} crops")
-
-    print("Initializing Neuroglancer server...")
-    initialize_neuroglancer_server()
 
     print("Data initialization complete!")
 
@@ -190,8 +190,14 @@ def bin_submissions():
 
     try:
         submissions = get_submissions_in_bin(
-            df, metric, bin_min, bin_max, crop=crop, organelle=organelle,
-            eval_id=eval_id, username=username
+            df,
+            metric,
+            bin_min,
+            bin_max,
+            crop=crop,
+            organelle=organelle,
+            eval_id=eval_id,
+            username=username,
         )
         return jsonify(submissions)
     except Exception as e:
