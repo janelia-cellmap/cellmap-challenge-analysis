@@ -3,10 +3,16 @@ Neuroglancer integration utilities for viewing predictions vs ground truth.
 """
 
 import os
+import re
 import neuroglancer
 import zarr
 from upath import UPath
 import pandas as pd
+
+EM_S3_URL_TEMPLATE = (
+    "s3://janelia-cosem-datasets/{dataset_name}/"
+    "{dataset_name}.zarr/recon-1/em/fibsem-uint8"
+)
 
 # Global Neuroglancer server instance
 _neuroglancer_server = None
@@ -111,6 +117,22 @@ def load_zarr_array(zarr_path):
         return None, None, None
 
 
+def get_dataset_for_crop(crop, crop_to_dataset):
+    """
+    Look up the dataset name for a given crop.
+
+    Args:
+        crop: Crop name (e.g., 'crop982')
+        crop_to_dataset: Dict mapping crop number strings to dataset names
+
+    Returns:
+        str: Dataset name (e.g., 'jrc_mus-nacc-1') or None if not found
+    """
+    # Strip 'crop' prefix to get the number
+    crop_num = re.sub(r"^crop", "", crop)
+    return crop_to_dataset.get(crop_num)
+
+
 def get_available_organelles(eval_id, crop, results_df=None):
     """
     Get list of available organelles for a given evaluation and crop.
@@ -143,9 +165,10 @@ def create_viewer_url(
     gt_data_path,
     evaluations_df=None,
     results_df=None,
+    crop_to_dataset=None,
 ):
     """
-    Create a Neuroglancer viewer URL with GT and prediction layers.
+    Create a Neuroglancer viewer URL with raw EM, GT, and prediction layers.
 
     Args:
         eval_id: Evaluation ID
@@ -154,6 +177,7 @@ def create_viewer_url(
         gt_data_path: Base path to ground truth data
         evaluations_df: DataFrame with evaluation metadata (to get data_path)
         results_df: DataFrame with evaluation results (to get available organelles)
+        crop_to_dataset: Dict mapping crop number strings to dataset names (for EM data)
 
     Returns:
         str: Neuroglancer viewer URL or None if error
@@ -195,7 +219,30 @@ def create_viewer_url(
         first_shape = None
 
         with viewer.txn() as s:
-            # Load each organelle as a separate layer pair
+            # --- Load raw EM data from S3 ---
+            em_loaded = False
+            if crop_to_dataset:
+                dataset_name = get_dataset_for_crop(crop, crop_to_dataset)
+                if dataset_name:
+                    em_s3_path = EM_S3_URL_TEMPLATE.format(dataset_name=dataset_name)
+                    print(f"Loading raw EM from: {em_s3_path}")
+
+                    try:
+                        s.layers["em"] = neuroglancer.ImageLayer(
+                            source=em_s3_path,
+                        )
+                        em_loaded = True
+                        print(f"Added EM layer from S3 path: {em_s3_path}")
+                    except Exception as e:
+                        print(f"Could not load EM data from {em_s3_path}")
+
+                else:
+                    print(
+                        f"No dataset mapping found for crop '{crop}', "
+                        f"skipping EM layer"
+                    )
+
+            # --- Load GT and prediction segmentation layers ---
             for org in organelles:
                 # Get zarr paths
                 gt_path = get_zarr_path(
@@ -272,9 +319,10 @@ def create_viewer_url(
                 print("No valid organelle data could be loaded")
                 return None
 
-            # Set layout: show GT and predictions in the same pane with opposing colors
-            # This allows direct visual comparison of overlaps and differences
+            # Set layout: show all layers in the same pane
             all_layers = []
+            if em_loaded:
+                all_layers.append("em")
             for org in organelles:
                 all_layers.extend([f"gt_{org}", f"pred_{org}"])
             s.layout = neuroglancer.row_layout(

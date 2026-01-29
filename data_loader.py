@@ -11,6 +11,36 @@ import numpy as np
 from upath import UPath
 
 
+CROP_MANIFEST_URL = (
+    "https://raw.githubusercontent.com/janelia-cellmap/cellmap-segmentation-challenge/"
+    "refs/heads/main/src/cellmap_segmentation_challenge/utils/test_crop_manifest.csv"
+)
+
+
+def load_crop_manifest(url=CROP_MANIFEST_URL):
+    """
+    Load the test crop manifest CSV and return a mapping of crop number to dataset name.
+
+    Args:
+        url: URL to the crop manifest CSV
+
+    Returns:
+        dict: Mapping of crop number string (e.g., '982') to dataset name (e.g., 'jrc_mus-nacc-1')
+    """
+    try:
+        df = pd.read_csv(url)
+        mapping = (
+            df.drop_duplicates(subset=["crop_name"])[["crop_name", "dataset"]]
+            .set_index("crop_name")["dataset"]
+            .to_dict()
+        )
+        # Convert keys to strings for matching with crop names like "crop982"
+        return {str(k): v for k, v in mapping.items()}
+    except Exception as e:
+        print(f"Warning: Could not load crop manifest from {url}: {e}")
+        return {}
+
+
 def load_eval_results(results_dir):
     """
     Load all eval_*.results files into a pandas DataFrame.

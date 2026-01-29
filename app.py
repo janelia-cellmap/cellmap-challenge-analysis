@@ -12,6 +12,7 @@ import pandas as pd
 from data_loader import (
     load_eval_results,
     load_evaluations_csv,
+    load_crop_manifest,
     merge_data,
     get_filter_options,
     compute_histogram_data,
@@ -25,6 +26,7 @@ df_results = None
 df_aggregate = None
 df_evaluations = None
 filter_options = None
+crop_to_dataset = None
 
 # Load configuration
 config = load_config()
@@ -38,7 +40,7 @@ CORS(app)  # Enable CORS for API requests
 
 def init_data():
     """Load all data on startup."""
-    global df_results, df_aggregate, df_evaluations, filter_options
+    global df_results, df_aggregate, df_evaluations, filter_options, crop_to_dataset
 
     print("Loading evaluation results...")
     df_res, df_agg = load_eval_results(RESULTS_DIR)
@@ -58,6 +60,10 @@ def init_data():
     print(f"Available metrics: {len(filter_options['metrics'])}")
     print(f"Available crops: {len(filter_options['crops'])}")
     print(f"Available organelles: {len(filter_options['organelles'])}")
+
+    print("Loading crop manifest for EM data...")
+    crop_to_dataset = load_crop_manifest()
+    print(f"Loaded crop-to-dataset mapping for {len(crop_to_dataset)} crops")
 
     print("Initializing Neuroglancer server...")
     initialize_neuroglancer_server()
@@ -234,6 +240,7 @@ def neuroglancer_url():
             gt_data_path=GT_DATA_PATH,
             evaluations_df=df_evaluations,
             results_df=df_results,
+            crop_to_dataset=crop_to_dataset,
         )
 
         if url:
