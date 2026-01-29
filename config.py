@@ -9,9 +9,9 @@ from pathlib import Path
 CONFIG_FILE = Path(__file__).parent / ".config.json"
 
 DEFAULT_CONFIG = {
-    "RESULTS_DIR": "/nrs/cellmap/cellmap-challenge/",
-    "EVALUATIONS_CSV": "/nrs/cellmap/cellmap-challenge/evaluations.csv",
-    "GT_DATA_PATH": "/nrs/cellmap/rhoadesj/cellmap-segmentation-challenge/data/ground_truth.zarr",
+    "RESULTS_DIR": "~/cellmap-segmentation-challenge/results",
+    "EVALUATIONS_CSV": "~/cellmap-segmentation-challenge/results/evaluations.csv",
+    "GT_DATA_PATH": "~/cellmap-segmentation-challenge/data/ground_truth.zarr",
 }
 
 CONFIG_DESCRIPTIONS = {

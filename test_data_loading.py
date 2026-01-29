@@ -1,19 +1,20 @@
 """
 Quick test script to verify data loading works correctly.
 """
+
 from data_loader import (
     load_eval_results,
     load_evaluations_csv,
     merge_data,
     get_filter_options,
-    compute_histogram_data
+    compute_histogram_data,
 )
 
 print("Testing data loading...")
 
 # Paths
-RESULTS_DIR = '/nrs/cellmap/cellmap-challenge/evals_Dec2025'
-EVALUATIONS_CSV = '/nrs/cellmap/cellmap-challenge/evaluations.csv'
+RESULTS_DIR = "../cellmap-challenge"
+EVALUATIONS_CSV = "../cellmap-challenge/evaluations.csv"
 
 print(f"\n1. Loading evaluation results from {RESULTS_DIR}...")
 df_results, df_aggregate = load_eval_results(RESULTS_DIR)
@@ -36,11 +37,7 @@ print(f"   ✓ Found {len(filters['crops'])} crops")
 print(f"   ✓ Found {len(filters['organelles'])} organelles")
 
 print(f"\n5. Testing histogram computation...")
-hist_data = compute_histogram_data(
-    df_aggregate_merged,
-    metric='overall_score',
-    bins=20
-)
+hist_data = compute_histogram_data(df_aggregate_merged, metric="overall_score", bins=20)
 print(f"   ✓ Computed histogram with {len(hist_data['bins'])} bins")
 print(f"   ✓ Total count: {sum(hist_data['counts'])}")
 
