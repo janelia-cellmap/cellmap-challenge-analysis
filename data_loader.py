@@ -280,24 +280,24 @@ def filter_dataframe(df, crop=None, organelle=None, eval_id=None, username=None)
     Returns:
         Filtered pandas DataFrame
     """
-    result = df.copy()
+    mask = pd.Series(True, index=df.index)
 
     # Apply eval_id filter first (most restrictive)
     if eval_id is not None:
-        result = result[result["evaluation_id"] == int(eval_id)]
+        mask &= df["evaluation_id"] == int(eval_id)
 
     # Apply username filter
     if username and username != "":
-        result = result[result["username"] == username]
+        mask &= df["username"] == username
 
     # Apply existing crop/organelle filters
     if crop and crop != "":
-        result = result[result["crop"] == crop]
+        mask &= df["crop"] == crop
 
     if organelle and organelle != "":
-        result = result[result["organelle"] == organelle]
+        mask &= df["organelle"] == organelle
 
-    return result
+    return df[mask]
 
 
 def compute_histogram_data(
@@ -374,40 +374,32 @@ def get_submissions_in_bin(df, metric, bin_min, bin_max, crop=None, organelle=No
 
     # Get metric values
     values = compute_metric_series(filtered, metric)
-    filtered["_metric_value"] = values
 
     # Filter by bin range
     # To match numpy histogram behavior, check if this might be the last bin
     # by seeing if any values equal bin_max (last bin includes right edge)
-    max_value = filtered["_metric_value"].max()
+    max_value = values.max()
     if max_value == bin_max:
-        # This is the last bin, include the right edge
-        in_bin = filtered[
-            (filtered["_metric_value"] >= bin_min) & (filtered["_metric_value"] <= bin_max)
-        ]
+        bin_mask = (values >= bin_min) & (values <= bin_max)
     else:
-        # Regular bin, exclude right edge
-        in_bin = filtered[
-            (filtered["_metric_value"] >= bin_min) & (filtered["_metric_value"] < bin_max)
-        ]
+        bin_mask = (values >= bin_min) & (values < bin_max)
 
-    # Format results
-    results = []
-    for _, row in in_bin.iterrows():
-        results.append(
-            {
-                "eval_id": int(row["evaluation_id"]),
-                "username": row.get("username", "Unknown"),
-                "submission_name": row.get("submission_name", ""),
-                "score": float(row["_metric_value"]),
-                "status": row.get("status", ""),
-                "created_at": row.get("created_at", ""),
-                "crop": row.get("crop", ""),
-                "organelle": row.get("organelle", ""),
-            }
-        )
+    in_bin = filtered[bin_mask].copy()
+    in_bin["_metric_value"] = values[bin_mask]
+
+    # Build results using vectorized operations
+    result_df = pd.DataFrame({
+        "eval_id": in_bin["evaluation_id"].astype(int),
+        "username": in_bin["username"].fillna("Unknown"),
+        "submission_name": in_bin["submission_name"].fillna(""),
+        "score": in_bin["_metric_value"].astype(float).round(10),
+        "status": in_bin["status"].fillna("") if "status" in in_bin.columns else "",
+        "created_at": in_bin["created_at"].fillna("") if "created_at" in in_bin.columns else "",
+        "crop": in_bin["crop"].fillna("") if "crop" in in_bin.columns else "",
+        "organelle": in_bin["organelle"].fillna("") if "organelle" in in_bin.columns else "",
+    })
 
     # Sort by score descending
-    results.sort(key=lambda x: x["score"], reverse=True)
+    result_df = result_df.sort_values("score", ascending=False)
 
-    return results
+    return result_df.to_dict("records")

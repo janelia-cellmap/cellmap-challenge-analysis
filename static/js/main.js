@@ -18,6 +18,8 @@ let currentSubmissions = [];
 let currentSortColumn = 'score';
 let currentSortDirection = 'desc';
 let currentBinEdges = null;
+let currentPage = 0;
+const PAGE_SIZE = 100;
 
 /**
  * Initialize the application on page load
@@ -287,7 +289,8 @@ function sortSubmissions(column) {
         }
     });
 
-    // Re-render the table
+    // Re-render from page 0 after re-sort
+    currentPage = 0;
     renderSubmissionsTable();
 }
 
@@ -329,42 +332,102 @@ function renderSubmissionsTable() {
         th.appendChild(arrow);
     }
 
-    // Render table rows
+    // Render table rows (paginated)
     if (currentSubmissions.length === 0) {
         tbody.innerHTML = '<tr><td colspan="9" class="text-center">No submissions found in this range</td></tr>';
-    } else {
-        tbody.innerHTML = currentSubmissions.map(sub => `
-            <tr>
-                <td>
-                    <a href="#"
-                       onclick="filterByEvalId(${sub.eval_id}); return false;"
-                       class="text-decoration-none fw-bold filter-link">
-                        eval_${sub.eval_id}
-                    </a>
-                </td>
-                <td>
-                    <a href="#"
-                       onclick="filterByUsername('${escapeHtml(sub.username || 'Unknown')}'); return false;"
-                       class="text-decoration-none filter-link">
-                        ${sub.username || 'Unknown'}
-                    </a>
-                </td>
-                <td>${sub.submission_name || 'N/A'}</td>
-                <td><span class="badge bg-primary">${sub.score.toFixed(4)}</span></td>
-                <td>${sub.crop || 'N/A'}</td>
-                <td>${sub.organelle || 'N/A'}</td>
-                <td>${sub.status || 'N/A'}</td>
-                <td>${sub.created_at || 'N/A'}</td>
-                <td>
-                    <button class="btn btn-sm btn-success"
-                            onclick="openNeuroglancer(${sub.eval_id}, '${sub.crop}', '${sub.organelle}')"
-                            ${!sub.crop || !sub.organelle ? 'disabled' : ''}>
-                        View in Neuroglancer
-                    </button>
-                </td>
-            </tr>
-        `).join('');
+        renderPaginationControls();
+        return;
     }
+
+    const start = currentPage * PAGE_SIZE;
+    const end = Math.min(start + PAGE_SIZE, currentSubmissions.length);
+    const pageSubmissions = currentSubmissions.slice(start, end);
+
+    tbody.innerHTML = pageSubmissions.map(sub => `
+        <tr>
+            <td>
+                <a href="#"
+                   onclick="filterByEvalId(${sub.eval_id}); return false;"
+                   class="text-decoration-none fw-bold filter-link">
+                    eval_${sub.eval_id}
+                </a>
+            </td>
+            <td>
+                <a href="#"
+                   onclick="filterByUsername('${escapeHtml(sub.username || 'Unknown')}'); return false;"
+                   class="text-decoration-none filter-link">
+                    ${sub.username || 'Unknown'}
+                </a>
+            </td>
+            <td>${sub.submission_name || 'N/A'}</td>
+            <td><span class="badge bg-primary">${sub.score.toFixed(4)}</span></td>
+            <td>${sub.crop || 'N/A'}</td>
+            <td>${sub.organelle || 'N/A'}</td>
+            <td>${sub.status || 'N/A'}</td>
+            <td>${sub.created_at || 'N/A'}</td>
+            <td>
+                <button class="btn btn-sm btn-success"
+                        onclick="openNeuroglancer(${sub.eval_id}, '${sub.crop}', '${sub.organelle}')"
+                        ${!sub.crop || !sub.organelle ? 'disabled' : ''}>
+                    View in Neuroglancer
+                </button>
+            </td>
+        </tr>
+    `).join('');
+
+    renderPaginationControls();
+}
+
+/**
+ * Render pagination controls below the table
+ */
+function renderPaginationControls() {
+    let container = document.getElementById('pagination-controls');
+    if (!container) {
+        const tableWrapper = document.querySelector('.table-responsive');
+        container = document.createElement('div');
+        container.id = 'pagination-controls';
+        tableWrapper.after(container);
+    }
+
+    const totalPages = Math.ceil(currentSubmissions.length / PAGE_SIZE);
+
+    if (totalPages <= 1) {
+        container.innerHTML = '';
+        return;
+    }
+
+    const start = currentPage * PAGE_SIZE + 1;
+    const end = Math.min((currentPage + 1) * PAGE_SIZE, currentSubmissions.length);
+
+    container.innerHTML = `
+        <div class="d-flex justify-content-between align-items-center mt-2 px-2" style="font-size: 0.9em;">
+            <span class="text-muted">Showing ${start}\u2013${end} of ${currentSubmissions.length}</span>
+            <div>
+                <button class="btn btn-sm btn-outline-secondary me-1"
+                        onclick="goToPage(${currentPage - 1})"
+                        ${currentPage === 0 ? 'disabled' : ''}>
+                    &laquo; Prev
+                </button>
+                <span class="mx-2">Page ${currentPage + 1} / ${totalPages}</span>
+                <button class="btn btn-sm btn-outline-secondary ms-1"
+                        onclick="goToPage(${currentPage + 1})"
+                        ${currentPage >= totalPages - 1 ? 'disabled' : ''}>
+                    Next &raquo;
+                </button>
+            </div>
+        </div>
+    `;
+}
+
+/**
+ * Navigate to a specific page
+ */
+function goToPage(page) {
+    const totalPages = Math.ceil(currentSubmissions.length / PAGE_SIZE);
+    if (page < 0 || page >= totalPages) return;
+    currentPage = page;
+    renderSubmissionsTable();
 }
 
 /**
@@ -415,10 +478,11 @@ async function loadBinSubmissions(binMin, binMax) {
 
         console.log(`Found ${submissions.length} submissions in bin`);
 
-        // Store submissions globally and reset sort
+        // Store submissions globally and reset sort/pagination
         currentSubmissions = submissions;
         currentSortColumn = 'score';
         currentSortDirection = 'desc';
+        currentPage = 0;
 
         // Update bin info
         binInfo.textContent = `Showing ${submissions.length} submission(s) with ${currentFilters.metric.replace(/_/g, ' ')} in range [${binMin.toFixed(3)}, ${binMax.toFixed(3)}]`;
