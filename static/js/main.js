@@ -32,6 +32,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Load filter options and populate dropdowns
     await loadFilters();
 
+    // Restore filters from URL (after dropdowns are populated)
+    restoreFiltersFromUrl();
+
     // Set up event listeners
     setupEventListeners();
 
@@ -40,6 +43,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Load all submissions by default (no bin filter)
     await loadAllSubmissions();
+
+    // Update active filters display if any were restored
+    updateActiveFiltersDisplay();
 
     console.log('Application initialized!');
 });
@@ -106,6 +112,7 @@ function setupEventListeners() {
     // Metric selection
     document.getElementById('metric-select').addEventListener('change', async (e) => {
         currentFilters.metric = e.target.value;
+        updateUrlFromFilters();
         await updateHistogram();
         await loadAllSubmissions();  // Reload with new metric
     });
@@ -113,6 +120,7 @@ function setupEventListeners() {
     // Crop selection
     document.getElementById('crop-select').addEventListener('change', async (e) => {
         currentFilters.crop = e.target.value;
+        updateUrlFromFilters();
         await updateHistogram();
         await reloadCurrentBinIfOpen();
     });
@@ -120,6 +128,7 @@ function setupEventListeners() {
     // Organelle selection
     document.getElementById('organelle-select').addEventListener('change', async (e) => {
         currentFilters.organelle = e.target.value;
+        updateUrlFromFilters();
         await updateHistogram();
         await reloadCurrentBinIfOpen();
     });
@@ -127,9 +136,102 @@ function setupEventListeners() {
     // Exclude missing checkbox
     document.getElementById('exclude-missing').addEventListener('change', async (e) => {
         currentFilters.excludeMissing = e.target.checked;
+        updateUrlFromFilters();
         await updateHistogram();
         // Note: exclude_missing only affects histogram, not submissions list
     });
+}
+
+/**
+ * Update URL query parameters from current filters
+ */
+function updateUrlFromFilters() {
+    const params = new URLSearchParams();
+
+    // Only add non-default values to keep URL clean
+    if (currentFilters.metric && currentFilters.metric !== 'overall_score') {
+        params.set('metric', currentFilters.metric);
+    }
+    if (currentFilters.crop) {
+        params.set('crop', currentFilters.crop);
+    }
+    if (currentFilters.organelle) {
+        params.set('organelle', currentFilters.organelle);
+    }
+    if (!currentFilters.excludeMissing) {
+        params.set('excludeMissing', 'false');
+    }
+    if (currentFilters.evalId !== null) {
+        params.set('evalId', currentFilters.evalId);
+    }
+    if (currentFilters.username !== null) {
+        params.set('username', currentFilters.username);
+    }
+
+    // Update URL without reloading the page
+    const newUrl = params.toString()
+        ? `${window.location.pathname}?${params.toString()}`
+        : window.location.pathname;
+
+    window.history.replaceState({}, '', newUrl);
+}
+
+/**
+ * Restore filters from URL query parameters
+ */
+function restoreFiltersFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+
+    // Restore metric
+    const metric = params.get('metric');
+    if (metric) {
+        const metricSelect = document.getElementById('metric-select');
+        if (metricSelect.querySelector(`option[value="${metric}"]`)) {
+            currentFilters.metric = metric;
+            metricSelect.value = metric;
+        }
+    }
+
+    // Restore crop
+    const crop = params.get('crop');
+    if (crop) {
+        const cropSelect = document.getElementById('crop-select');
+        if (cropSelect.querySelector(`option[value="${crop}"]`)) {
+            currentFilters.crop = crop;
+            cropSelect.value = crop;
+        }
+    }
+
+    // Restore organelle
+    const organelle = params.get('organelle');
+    if (organelle) {
+        const organelleSelect = document.getElementById('organelle-select');
+        if (organelleSelect.querySelector(`option[value="${organelle}"]`)) {
+            currentFilters.organelle = organelle;
+            organelleSelect.value = organelle;
+        }
+    }
+
+    // Restore excludeMissing
+    const excludeMissing = params.get('excludeMissing');
+    if (excludeMissing === 'false') {
+        currentFilters.excludeMissing = false;
+        document.getElementById('exclude-missing').checked = false;
+    }
+
+    // Restore evalId
+    const evalId = params.get('evalId');
+    if (evalId) {
+        currentFilters.evalId = parseInt(evalId, 10);
+    }
+
+    // Restore username
+    const username = params.get('username');
+    if (username) {
+        currentFilters.username = username;
+    }
+
+    console.log('Restored filters from URL:', currentFilters);
 }
 
 /**
@@ -722,6 +824,7 @@ async function filterByEvalId(evalId) {
     console.log(`Applying filter: eval_id=${evalId}`);
     currentFilters.evalId = evalId;
     currentFilters.username = null;  // Clear username (mutually exclusive)
+    updateUrlFromFilters();
     updateActiveFiltersDisplay();
     await updateHistogram();
     await reloadCurrentBinIfOpen();
@@ -734,6 +837,7 @@ async function filterByUsername(username) {
     console.log(`Applying filter: username=${username}`);
     currentFilters.username = username;
     currentFilters.evalId = null;  // Clear evalId (mutually exclusive)
+    updateUrlFromFilters();
     updateActiveFiltersDisplay();
     await updateHistogram();
     await reloadCurrentBinIfOpen();
@@ -749,6 +853,7 @@ async function clearFilter(filterType) {
     } else if (filterType === 'username') {
         currentFilters.username = null;
     }
+    updateUrlFromFilters();
     updateActiveFiltersDisplay();
     await updateHistogram();
     await reloadCurrentBinIfOpen();
@@ -761,6 +866,7 @@ async function clearAllActiveFilters() {
     console.log('Clearing all active filters');
     currentFilters.evalId = null;
     currentFilters.username = null;
+    updateUrlFromFilters();
     updateActiveFiltersDisplay();
     await updateHistogram();
     await loadAllSubmissions();
