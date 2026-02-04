@@ -360,16 +360,16 @@ def compute_histogram_data(
     }
 
 
-def get_submissions_in_bin(df, metric, bin_min, bin_max, crop=None, organelle=None,
+def get_submissions_in_bin(df, metric, bin_min=None, bin_max=None, crop=None, organelle=None,
                           eval_id=None, username=None):
     """
-    Get submissions with metric values in a specific bin range.
+    Get submissions with metric values in a specific bin range, or all submissions if no bin specified.
 
     Args:
         df: pandas DataFrame
         metric: Metric name
-        bin_min: Minimum bin value
-        bin_max: Maximum bin value
+        bin_min: Minimum bin value (optional, if None returns all)
+        bin_max: Maximum bin value (optional, if None returns all)
         crop: Crop filter (optional)
         organelle: Organelle filter (optional)
         eval_id: Evaluation ID filter (optional)
@@ -384,17 +384,23 @@ def get_submissions_in_bin(df, metric, bin_min, bin_max, crop=None, organelle=No
     # Get metric values
     values = compute_metric_series(filtered, metric)
 
-    # Filter by bin range
-    # To match numpy histogram behavior, check if this might be the last bin
-    # by seeing if any values equal bin_max (last bin includes right edge)
-    max_value = values.max()
-    if max_value == bin_max:
-        bin_mask = (values >= bin_min) & (values <= bin_max)
-    else:
-        bin_mask = (values >= bin_min) & (values < bin_max)
+    # Filter by bin range if specified
+    if bin_min is not None and bin_max is not None:
+        # To match numpy histogram behavior, check if this might be the last bin
+        # by seeing if any values equal bin_max (last bin includes right edge)
+        max_value = values.max()
+        if max_value == bin_max:
+            bin_mask = (values >= bin_min) & (values <= bin_max)
+        else:
+            bin_mask = (values >= bin_min) & (values < bin_max)
 
-    in_bin = filtered[bin_mask].copy()
-    in_bin["_metric_value"] = values[bin_mask]
+        in_bin = filtered[bin_mask].copy()
+        in_bin["_metric_value"] = values[bin_mask]
+    else:
+        # No bin filter - return all non-NaN submissions
+        valid_mask = values.notna()
+        in_bin = filtered[valid_mask].copy()
+        in_bin["_metric_value"] = values[valid_mask]
 
     # Build results using vectorized operations
     result_df = pd.DataFrame({

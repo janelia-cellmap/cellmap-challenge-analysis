@@ -17,9 +17,11 @@ let currentHistogramData = null;
 let currentSubmissions = [];
 let currentSortColumn = 'score';
 let currentSortDirection = 'desc';
-let currentBinEdges = null;
-let currentPage = 0;
-const PAGE_SIZE = 100;
+let currentBinRange = null;  // {min, max} or null for all submissions
+let renderedCount = 0;  // For infinite scroll
+const BATCH_SIZE = 50;  // Number of items to render per batch
+let isLoadingMore = false;  // Prevent multiple concurrent loads
+let barClickHandled = false;  // Flag to distinguish bar clicks from background clicks
 
 /**
  * Initialize the application on page load
@@ -35,6 +37,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Load initial histogram
     await updateHistogram();
+
+    // Load all submissions by default (no bin filter)
+    await loadAllSubmissions();
 
     console.log('Application initialized!');
 });
@@ -102,24 +107,28 @@ function setupEventListeners() {
     document.getElementById('metric-select').addEventListener('change', async (e) => {
         currentFilters.metric = e.target.value;
         await updateHistogram();
+        await loadAllSubmissions();  // Reload with new metric
     });
 
     // Crop selection
     document.getElementById('crop-select').addEventListener('change', async (e) => {
         currentFilters.crop = e.target.value;
         await updateHistogram();
+        await reloadCurrentBinIfOpen();
     });
 
     // Organelle selection
     document.getElementById('organelle-select').addEventListener('change', async (e) => {
         currentFilters.organelle = e.target.value;
         await updateHistogram();
+        await reloadCurrentBinIfOpen();
     });
 
     // Exclude missing checkbox
     document.getElementById('exclude-missing').addEventListener('change', async (e) => {
         currentFilters.excludeMissing = e.target.checked;
         await updateHistogram();
+        // Note: exclude_missing only affects histogram, not submissions list
     });
 }
 
@@ -213,12 +222,15 @@ async function updateHistogram() {
         Plotly.newPlot('histogram', [trace], layout, config);
 
         // Add click handler for bars
-        histogramDiv.on('plotly_click', handleHistogramClick);
+        histogramDiv.on('plotly_click', handleHistogramBarClick);
+
+        // Add click handler for background (to clear range filter)
+        histogramDiv.addEventListener('click', handleHistogramBackgroundClick);
 
         // Update info text
         const totalCount = data.counts.reduce((a, b) => a + b, 0);
         document.getElementById('histogram-info').textContent =
-            `Total submissions: ${totalCount} | Click on a bar to see submissions in that range`;
+            `Total submissions: ${totalCount} | Click a bar to filter, click background to show all`;
 
     } catch (error) {
         console.error('Error updating histogram:', error);
@@ -231,10 +243,14 @@ async function updateHistogram() {
 }
 
 /**
- * Handle click on histogram bar
+ * Handle click on histogram bar (filters to that bin's range)
  */
-async function handleHistogramClick(data) {
+async function handleHistogramBarClick(data) {
     if (!data.points || data.points.length === 0) return;
+
+    // Set flag to prevent background click from firing
+    barClickHandled = true;
+    setTimeout(() => { barClickHandled = false; }, 100);
 
     const point = data.points[0];
     const binCenter = point.x;
@@ -255,6 +271,25 @@ async function handleHistogramClick(data) {
 
     // Fetch submissions in this bin
     await loadBinSubmissions(binMin, binMax);
+}
+
+/**
+ * Handle click on histogram background (clears range filter to show all)
+ */
+async function handleHistogramBackgroundClick(event) {
+    // Wait a tick to see if a bar click was handled
+    setTimeout(async () => {
+        if (barClickHandled) return;
+
+        // Check if click was on the plot area (not on UI elements)
+        const target = event.target;
+        if (target.closest('.modebar') || target.closest('.gtitle')) {
+            return;  // Clicked on toolbar or title, ignore
+        }
+
+        console.log('Background click - showing all submissions');
+        await loadAllSubmissions();
+    }, 50);
 }
 
 /**
@@ -289,13 +324,12 @@ function sortSubmissions(column) {
         }
     });
 
-    // Re-render from page 0 after re-sort
-    currentPage = 0;
+    // Re-render from beginning after re-sort
     renderSubmissionsTable();
 }
 
 /**
- * Render the submissions table with current sort order
+ * Render the submissions table with current sort order (infinite scroll)
  */
 function renderSubmissionsTable() {
     const tbody = document.getElementById('submissions-tbody');
@@ -332,18 +366,32 @@ function renderSubmissionsTable() {
         th.appendChild(arrow);
     }
 
-    // Render table rows (paginated)
+    // Clear tbody and reset rendered count for fresh render
+    tbody.innerHTML = '';
+    renderedCount = 0;
+
     if (currentSubmissions.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="9" class="text-center">No submissions found in this range</td></tr>';
-        renderPaginationControls();
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center">No submissions found</td></tr>';
+        updateScrollStatus();
         return;
     }
 
-    const start = currentPage * PAGE_SIZE;
-    const end = Math.min(start + PAGE_SIZE, currentSubmissions.length);
-    const pageSubmissions = currentSubmissions.slice(start, end);
+    // Render initial batch
+    renderMoreSubmissions();
+}
 
-    tbody.innerHTML = pageSubmissions.map(sub => `
+/**
+ * Render more submissions (for infinite scroll)
+ */
+function renderMoreSubmissions() {
+    if (isLoadingMore || renderedCount >= currentSubmissions.length) return;
+
+    isLoadingMore = true;
+    const tbody = document.getElementById('submissions-tbody');
+    const end = Math.min(renderedCount + BATCH_SIZE, currentSubmissions.length);
+    const batchSubmissions = currentSubmissions.slice(renderedCount, end);
+
+    const html = batchSubmissions.map(sub => `
         <tr>
             <td>
                 <a href="#"
@@ -367,7 +415,7 @@ function renderSubmissionsTable() {
             <td>${sub.created_at || 'N/A'}</td>
             <td>
                 <button class="btn btn-sm btn-success"
-                        onclick="openNeuroglancer(${sub.eval_id}, '${sub.crop}', '${sub.organelle}')"
+                        onclick="openNeuroglancer(${sub.eval_id}, '${sub.crop}', '${sub.organelle}', event)"
                         ${!sub.crop || !sub.organelle ? 'disabled' : ''}>
                     View in Neuroglancer
                 </button>
@@ -375,67 +423,148 @@ function renderSubmissionsTable() {
         </tr>
     `).join('');
 
-    renderPaginationControls();
+    tbody.insertAdjacentHTML('beforeend', html);
+    renderedCount = end;
+    isLoadingMore = false;
+
+    updateScrollStatus();
 }
 
 /**
- * Render pagination controls below the table
+ * Update the scroll status indicator
  */
-function renderPaginationControls() {
-    let container = document.getElementById('pagination-controls');
+function updateScrollStatus() {
+    let container = document.getElementById('scroll-status');
     if (!container) {
         const tableWrapper = document.querySelector('.table-responsive');
         container = document.createElement('div');
-        container.id = 'pagination-controls';
+        container.id = 'scroll-status';
+        container.className = 'text-center py-2 text-muted';
         tableWrapper.after(container);
     }
 
-    const totalPages = Math.ceil(currentSubmissions.length / PAGE_SIZE);
-
-    if (totalPages <= 1) {
+    if (currentSubmissions.length === 0) {
         container.innerHTML = '';
-        return;
+    } else if (renderedCount >= currentSubmissions.length) {
+        container.innerHTML = `<small>Showing all ${currentSubmissions.length} submissions</small>`;
+    } else {
+        container.innerHTML = `<small>Showing ${renderedCount} of ${currentSubmissions.length} submissions - scroll for more</small>`;
     }
-
-    const start = currentPage * PAGE_SIZE + 1;
-    const end = Math.min((currentPage + 1) * PAGE_SIZE, currentSubmissions.length);
-
-    container.innerHTML = `
-        <div class="d-flex justify-content-between align-items-center mt-2 px-2" style="font-size: 0.9em;">
-            <span class="text-muted">Showing ${start}\u2013${end} of ${currentSubmissions.length}</span>
-            <div>
-                <button class="btn btn-sm btn-outline-secondary me-1"
-                        onclick="goToPage(${currentPage - 1})"
-                        ${currentPage === 0 ? 'disabled' : ''}>
-                    &laquo; Prev
-                </button>
-                <span class="mx-2">Page ${currentPage + 1} / ${totalPages}</span>
-                <button class="btn btn-sm btn-outline-secondary ms-1"
-                        onclick="goToPage(${currentPage + 1})"
-                        ${currentPage >= totalPages - 1 ? 'disabled' : ''}>
-                    Next &raquo;
-                </button>
-            </div>
-        </div>
-    `;
 }
 
 /**
- * Navigate to a specific page
+ * Set up infinite scroll observer
  */
-function goToPage(page) {
-    const totalPages = Math.ceil(currentSubmissions.length / PAGE_SIZE);
-    if (page < 0 || page >= totalPages) return;
-    currentPage = page;
-    renderSubmissionsTable();
+let scrollObserver = null;
+
+function setupInfiniteScroll() {
+    // Clean up existing observer
+    if (scrollObserver) {
+        scrollObserver.disconnect();
+    }
+
+    // Create a sentinel element at the bottom of the table
+    let sentinel = document.getElementById('scroll-sentinel');
+    if (!sentinel) {
+        sentinel = document.createElement('div');
+        sentinel.id = 'scroll-sentinel';
+        sentinel.style.height = '1px';
+        const tableWrapper = document.querySelector('.table-responsive');
+        tableWrapper.appendChild(sentinel);
+    }
+
+    // Create intersection observer
+    scrollObserver = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+            if (entry.isIntersecting && !isLoadingMore) {
+                renderMoreSubmissions();
+            }
+        });
+    }, {
+        root: null,
+        rootMargin: '100px',
+        threshold: 0
+    });
+
+    scrollObserver.observe(sentinel);
+}
+
+
+/**
+ * Load and display all submissions (no bin filter)
+ */
+async function loadAllSubmissions() {
+    // Clear range filter
+    currentBinRange = null;
+
+    const drillDownDiv = document.getElementById('drill-down');
+    const binInfo = document.getElementById('bin-info');
+    const tbody = document.getElementById('submissions-tbody');
+
+    // Show panel with loading state
+    drillDownDiv.style.display = 'block';
+    binInfo.textContent = `Loading all submissions...`;
+    tbody.innerHTML = '<tr><td colspan="9" class="text-center">Loading...</td></tr>';
+
+    try {
+        // Build query parameters (no bin_min/bin_max means all submissions)
+        const params = new URLSearchParams({
+            metric: currentFilters.metric,
+            crop: currentFilters.crop,
+            organelle: currentFilters.organelle
+        });
+
+        // Add eval_id filter if present
+        if (currentFilters.evalId !== null) {
+            params.append('eval_id', currentFilters.evalId);
+        }
+
+        // Add username filter if present
+        if (currentFilters.username !== null) {
+            params.append('username', currentFilters.username);
+        }
+
+        const response = await fetch(`/api/bin_submissions?${params}`);
+        const submissions = await response.json();
+
+        if (submissions.error) {
+            throw new Error(submissions.error);
+        }
+
+        console.log(`Found ${submissions.length} total submissions`);
+
+        // Store submissions globally and reset sort
+        currentSubmissions = submissions;
+        currentSortColumn = 'score';
+        currentSortDirection = 'desc';
+        renderedCount = 0;
+
+        // Update header and info
+        document.getElementById('submissions-header').textContent = 'All Submissions';
+        binInfo.textContent = `Showing all ${submissions.length} submission(s) for ${currentFilters.metric.replace(/_/g, ' ')}`;
+
+        // Set up click handlers for table headers
+        setupTableSorting();
+
+        // Set up infinite scroll
+        setupInfiniteScroll();
+
+        // Render initial batch
+        renderSubmissionsTable();
+
+    } catch (error) {
+        console.error('Error loading submissions:', error);
+        binInfo.textContent = `Error: ${error.message}`;
+        tbody.innerHTML = `<tr><td colspan="9" class="text-center text-danger">Failed to load submissions</td></tr>`;
+    }
 }
 
 /**
  * Load and display submissions in a bin
  */
 async function loadBinSubmissions(binMin, binMax) {
-    // Store current bin edges for potential reload
-    currentBinEdges = { min: binMin, max: binMax };
+    // Store current bin range for potential reload
+    currentBinRange = { min: binMin, max: binMax };
 
     const drillDownDiv = document.getElementById('drill-down');
     const binInfo = document.getElementById('bin-info');
@@ -478,19 +607,23 @@ async function loadBinSubmissions(binMin, binMax) {
 
         console.log(`Found ${submissions.length} submissions in bin`);
 
-        // Store submissions globally and reset sort/pagination
+        // Store submissions globally and reset sort
         currentSubmissions = submissions;
         currentSortColumn = 'score';
         currentSortDirection = 'desc';
-        currentPage = 0;
+        renderedCount = 0;
 
-        // Update bin info
+        // Update header and info
+        document.getElementById('submissions-header').textContent = 'Submissions in Selected Range';
         binInfo.textContent = `Showing ${submissions.length} submission(s) with ${currentFilters.metric.replace(/_/g, ' ')} in range [${binMin.toFixed(3)}, ${binMax.toFixed(3)}]`;
 
         // Set up click handlers for table headers
         setupTableSorting();
 
-        // Render table
+        // Set up infinite scroll
+        setupInfiniteScroll();
+
+        // Render initial batch
         renderSubmissionsTable();
 
     } catch (error) {
@@ -521,13 +654,18 @@ function setupTableSorting() {
  */
 function closeDrillDown() {
     document.getElementById('drill-down').style.display = 'none';
-    currentBinEdges = null;
+    currentBinRange = null;
+    currentSubmissions = [];
+    renderedCount = 0;
+    if (scrollObserver) {
+        scrollObserver.disconnect();
+    }
 }
 
 /**
  * Open Neuroglancer viewer for a specific evaluation
  */
-async function openNeuroglancer(evalId, crop, organelle) {
+async function openNeuroglancer(evalId, crop, organelle, evt) {
     // Check if we have specific crop and organelle
     const actualCrop = crop || currentFilters.crop;
     const actualOrganelle = organelle || currentFilters.organelle;
@@ -539,10 +677,12 @@ async function openNeuroglancer(evalId, crop, organelle) {
     }
 
     // Show loading indicator
-    const button = event.target;
-    const originalText = button.textContent;
-    button.textContent = 'Loading...';
-    button.disabled = true;
+    const button = evt ? evt.target : null;
+    const originalText = button ? button.textContent : '';
+    if (button) {
+        button.textContent = 'Loading...';
+        button.disabled = true;
+    }
 
     try {
         const params = new URLSearchParams({
@@ -568,8 +708,10 @@ async function openNeuroglancer(evalId, crop, organelle) {
         alert(`Failed to create Neuroglancer viewer: ${error.message}`);
     } finally {
         // Restore button state
-        button.textContent = originalText;
-        button.disabled = false;
+        if (button) {
+            button.textContent = originalText;
+            button.disabled = false;
+        }
     }
 }
 
@@ -621,7 +763,7 @@ async function clearAllActiveFilters() {
     currentFilters.username = null;
     updateActiveFiltersDisplay();
     await updateHistogram();
-    closeDrillDown();
+    await loadAllSubmissions();
 }
 
 /**
@@ -663,12 +805,16 @@ function updateActiveFiltersDisplay() {
 }
 
 /**
- * Reload current bin if drill-down is open
+ * Reload current submissions if panel is open
  */
 async function reloadCurrentBinIfOpen() {
     const drillDown = document.getElementById('drill-down');
-    if (drillDown.style.display !== 'none' && currentBinEdges) {
-        await loadBinSubmissions(currentBinEdges.min, currentBinEdges.max);
+    if (drillDown.style.display !== 'none') {
+        if (currentBinRange) {
+            await loadBinSubmissions(currentBinRange.min, currentBinRange.max);
+        } else {
+            await loadAllSubmissions();
+        }
     }
 }
 

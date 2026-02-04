@@ -109,12 +109,12 @@
             </div>
         </div>
 
-        <!-- Drill-down Panel (initially hidden) -->
+        <!-- Submissions Panel -->
         <div class="row mb-4" id="drill-down" style="display: none;">
             <div class="col-md-12">
                 <div class="card">
                     <div class="card-header bg-success text-white d-flex justify-content-between align-items-center">
-                        <h5 class="mb-0">Submissions in Selected Bin</h5>
+                        <h5 class="mb-0" id="submissions-header">Submissions</h5>
                         <button type="button" class="btn btn-sm btn-light" onclick="closeDrillDown()">Close</button>
                     </div>
                     <div class="card-body">
@@ -146,7 +146,7 @@
         <!-- Footer -->
         <div class="row mt-5 mb-4">
             <div class="col text-center text-muted">
-                <p>Cellmap Segmentation Challenge Results Viewer | Click on histogram bars to explore submissions</p>
+                <p>Cellmap Segmentation Challenge Results Viewer | Click bars to filter by score range, click background to show all</p>
             </div>
         </div>
     </div>

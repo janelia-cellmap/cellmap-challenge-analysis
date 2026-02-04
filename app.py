@@ -189,12 +189,12 @@ def histogram_data():
 @app.route("/api/bin_submissions")
 def bin_submissions():
     """
-    Get submissions in a specific histogram bin.
+    Get submissions in a specific histogram bin, or all submissions if no bin specified.
 
     Query params:
         - metric: Metric name (required)
-        - bin_min: Minimum bin value (required)
-        - bin_max: Maximum bin value (required)
+        - bin_min: Minimum bin value (optional, if not provided returns all)
+        - bin_max: Maximum bin value (optional, if not provided returns all)
         - crop: Crop filter (optional)
         - organelle: Organelle filter (optional)
         - eval_id: Evaluation ID filter (optional)
@@ -211,17 +211,20 @@ def bin_submissions():
     eval_id = request.args.get("eval_id")
     username = request.args.get("username", "")
 
-    if not metric or bin_min is None or bin_max is None:
-        return (
-            jsonify({"error": "metric, bin_min, and bin_max parameters required"}),
-            400,
-        )
+    if not metric:
+        return jsonify({"error": "metric parameter required"}), 400
 
-    try:
-        bin_min = float(bin_min)
-        bin_max = float(bin_max)
-    except ValueError:
-        return jsonify({"error": "bin_min and bin_max must be numeric"}), 400
+    # Parse bin values if provided
+    if bin_min is not None and bin_max is not None:
+        try:
+            bin_min = float(bin_min)
+            bin_max = float(bin_max)
+        except ValueError:
+            return jsonify({"error": "bin_min and bin_max must be numeric"}), 400
+    else:
+        # No bin filter - will return all submissions
+        bin_min = None
+        bin_max = None
 
     # Determine which dataframe to use
     if metric in ["overall_score", "overall_instance_score", "overall_semantic_score"]:
