@@ -288,7 +288,11 @@ def create_viewer_url(
                 if first_dimensions is None:
                     voxel_size = gt_voxel_size if gt_voxel_size else pred_voxel_size
                     offset = gt_offset if gt_offset else pred_offset
-                    shape = tuple(gt_array.shape) if gt_array is not None else tuple(pred_array.shape)
+                    shape = (
+                        tuple(gt_array.shape)
+                        if gt_array is not None
+                        else tuple(pred_array.shape)
+                    )
                     first_dimensions = neuroglancer.CoordinateSpace(
                         names=["z", "y", "x"],
                         units=["nm", "nm", "nm"],
@@ -312,7 +316,9 @@ def create_viewer_url(
                     gt_layers.append(f"gt_{org}")
                     has_any_gt = True
                 else:
-                    print(f"Could not load GT array for {org} from {gt_path}, showing predictions only")
+                    print(
+                        f"Could not load GT array for {org} from {gt_path}, showing predictions only"
+                    )
 
                 # Add prediction layer
                 pred_layer = neuroglancer.SegmentationLayer(
@@ -362,10 +368,11 @@ def create_viewer_url(
                 )
                 print("Using single pane layout (no GT available)")
 
-            # Set initial position to center of volume (this resets field of view for each crop)
+            # Set initial position to center of volume (in world units / nm)
+            # first_offset is in voxel units, so convert to world units
             center_position = [
-                first_offset[i] + (first_shape[i] * first_voxel_size[i]) / 2
-                for i in range(3)
+                ((o * v) + (s * v) / 2) / v
+                for o, v, s in zip(first_offset, first_voxel_size, first_shape)
             ]
             s.position = center_position
 

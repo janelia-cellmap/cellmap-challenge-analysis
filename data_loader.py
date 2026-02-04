@@ -310,8 +310,14 @@ def filter_dataframe(df, crop=None, organelle=None, eval_id=None, username=None)
 
 
 def compute_histogram_data(
-    df, metric, crop=None, organelle=None, bins=20, exclude_missing=True,
-    eval_id=None, username=None
+    df,
+    metric,
+    crop=None,
+    organelle=None,
+    bins=20,
+    exclude_missing=True,
+    eval_id=None,
+    username=None,
 ):
     """
     Compute histogram data for a given metric with filters.
@@ -360,8 +366,16 @@ def compute_histogram_data(
     }
 
 
-def get_submissions_in_bin(df, metric, bin_min=None, bin_max=None, crop=None, organelle=None,
-                          eval_id=None, username=None):
+def get_submissions_in_bin(
+    df,
+    metric,
+    bin_min=None,
+    bin_max=None,
+    crop=None,
+    organelle=None,
+    eval_id=None,
+    username=None,
+):
     """
     Get submissions with metric values in a specific bin range, or all submissions if no bin specified.
 
@@ -403,16 +417,24 @@ def get_submissions_in_bin(df, metric, bin_min=None, bin_max=None, crop=None, or
         in_bin["_metric_value"] = values[valid_mask]
 
     # Build results using vectorized operations
-    result_df = pd.DataFrame({
-        "eval_id": in_bin["evaluation_id"].astype(int),
-        "username": in_bin["username"].fillna("Unknown"),
-        "submission_name": in_bin["submission_name"].fillna(""),
-        "score": in_bin["_metric_value"].astype(float).round(10),
-        "status": in_bin["status"].fillna("") if "status" in in_bin.columns else "",
-        "created_at": in_bin["created_at"].fillna("") if "created_at" in in_bin.columns else "",
-        "crop": in_bin["crop"].fillna("") if "crop" in in_bin.columns else "",
-        "organelle": in_bin["organelle"].fillna("") if "organelle" in in_bin.columns else "",
-    })
+    result_df = pd.DataFrame(
+        {
+            "eval_id": in_bin["evaluation_id"].astype(int),
+            "username": in_bin["username"].fillna("Unknown"),
+            "submission_name": in_bin["submission_name"].fillna(""),
+            "score": in_bin["_metric_value"].astype(float).round(10),
+            # "status": in_bin["status"].fillna("") if "status" in in_bin.columns else "",
+            "created_at": (
+                in_bin["created_at"].fillna("")
+                if "created_at" in in_bin.columns
+                else ""
+            ),
+            "crop": in_bin["crop"].fillna("") if "crop" in in_bin.columns else "",
+            "organelle": (
+                in_bin["organelle"].fillna("") if "organelle" in in_bin.columns else ""
+            ),
+        }
+    )
 
     # Sort by score descending
     result_df = result_df.sort_values("score", ascending=False)

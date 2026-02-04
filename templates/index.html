@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -14,6 +15,7 @@
     <!-- Custom CSS -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
+
 <body>
     <div class="container-fluid">
         <!-- Header -->
@@ -129,7 +131,7 @@
                                         <th>Score</th>
                                         <th>Crop</th>
                                         <th>Organelle</th>
-                                        <th>Status</th>
+                                        <!-- <th>Status</th> -->
                                         <th>Created At</th>
                                         <th>Actions</th>
                                     </tr>
@@ -146,7 +148,8 @@
         <!-- Footer -->
         <div class="row mt-5 mb-4">
             <div class="col text-center text-muted">
-                <p>Cellmap Segmentation Challenge Results Viewer | Click bars to filter by score range, click background to show all</p>
+                <p>Cellmap Segmentation Challenge Results Viewer | Click bars to filter by score range, click background
+                    to show all</p>
             </div>
         </div>
     </div>
@@ -157,4 +160,5 @@
     <!-- Custom JavaScript -->
     <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
+
 </html>

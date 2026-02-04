@@ -445,8 +445,8 @@ function renderSubmissionsTable() {
         'score': 3,
         'crop': 4,
         'organelle': 5,
-        'status': 6,
-        'created_at': 7
+        // 'status': 6,
+        'created_at': 6
     };
 
     // Clear all sort indicators
@@ -513,7 +513,6 @@ function renderMoreSubmissions() {
             <td><span class="badge bg-primary">${sub.score.toFixed(4)}</span></td>
             <td>${sub.crop || 'N/A'}</td>
             <td>${sub.organelle || 'N/A'}</td>
-            <td>${sub.status || 'N/A'}</td>
             <td>${sub.created_at || 'N/A'}</td>
             <td>
                 <button class="btn btn-sm btn-success"
@@ -741,7 +740,8 @@ async function loadBinSubmissions(binMin, binMax) {
 function setupTableSorting() {
     const thead = document.querySelector('#submissions-table thead tr');
     const headers = thead.querySelectorAll('th');
-    const columns = ['eval_id', 'username', 'submission_name', 'score', 'crop', 'organelle', 'status', 'created_at'];
+    // const columns = ['eval_id', 'username', 'submission_name', 'score', 'crop', 'organelle', 'status', 'created_at'];
+    const columns = ['eval_id', 'username', 'submission_name', 'score', 'crop', 'organelle', 'created_at'];
 
     headers.forEach((th, index) => {
         if (index < columns.length) { // Don't add to "Actions" column
