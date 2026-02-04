@@ -2,11 +2,10 @@
 Flask web application for interactive visualization of cellmap challenge results.
 """
 
+import argparse
 from flask import Flask, render_template, jsonify, request
 from flask_cors import CORS
 import webbrowser
-import threading
-import pandas as pd
 
 # Import local modules
 from data_loader import (
@@ -19,7 +18,8 @@ from data_loader import (
     get_submissions_in_bin,
 )
 from neuroglancer_utils import initialize_neuroglancer_server, create_viewer_url
-from config import load_config
+from config import load_config, save_config
+from deduplicate_evaluations import deduplicate_evaluations
 
 # Global data storage
 df_results = None
@@ -38,21 +38,64 @@ app = Flask(__name__)
 CORS(app)  # Enable CORS for API requests
 
 
-def init_data():
+def run_deduplication(config):
+    """
+    Run deduplication on evaluations and update config to point to deduplicated file.
+
+    Args:
+        config: Configuration dictionary
+
+    Returns:
+        Updated configuration dictionary
+    """
+    results_dir = config["RESULTS_DIR"]
+    input_csv = config["EVALUATIONS_CSV"]
+    output_csv = input_csv.replace(".csv", "_deduplicated.csv")
+
+    print("Running evaluation deduplication...")
+    try:
+        _, stats = deduplicate_evaluations(input_csv, results_dir, output_csv)
+        print(f"  Removed {stats['removed_count']} duplicate evaluations")
+
+        # Update config to point to deduplicated file
+        config["EVALUATIONS_CSV"] = output_csv
+        save_config(config)
+        print(f"  Updated config to use: {output_csv}")
+
+    except Exception as e:
+        print(f"  Warning: Deduplication failed: {e}")
+        print("  Continuing with existing evaluations file...")
+
+    return config
+
+
+def init_data(skip_dedup=True):
     """Load all data on startup."""
     global df_results, df_aggregate, df_evaluations, filter_options, crop_to_dataset
+    global config, EVALUATIONS_CSV
+
+    # Run deduplication unless skipped
+    if not skip_dedup:
+        config = run_deduplication(config)
+        EVALUATIONS_CSV = config["EVALUATIONS_CSV"]
+    else:
+        print("Skipping deduplication (--skip-dedup flag provided)")
 
     print("Initializing Neuroglancer server...")
     initialize_neuroglancer_server()
 
-    print("Loading evaluation results...")
-    df_res, df_agg = load_eval_results(RESULTS_DIR)
-
-    print(f"Loaded {len(df_res)} result rows and {len(df_agg)} aggregate rows")
-
+    # Load evaluations CSV first to get the list of valid evaluation IDs
     print("Loading evaluations metadata...")
     df_evals = load_evaluations_csv(EVALUATIONS_CSV)
     print(f"Loaded {len(df_evals)} evaluation records")
+
+    # Extract evaluation IDs to filter which results files to load
+    valid_eval_ids = set(df_evals["evaluation_id"].tolist())
+
+    print("Loading evaluation results (filtered by evaluations CSV)...")
+    df_res, df_agg = load_eval_results(RESULTS_DIR, eval_ids=valid_eval_ids)
+
+    print(f"Loaded {len(df_res)} result rows and {len(df_agg)} aggregate rows")
 
     print("Merging data...")
     df_results, df_aggregate = merge_data(df_res, df_agg, df_evals)
@@ -300,18 +343,35 @@ def open_browser(url="http://localhost:5000"):
 
 
 if __name__ == "__main__":
+    # Parse command line arguments
+    parser = argparse.ArgumentParser(description="Cellmap Challenge Results Viewer")
+    parser.add_argument(
+        "--deduplicate",
+        action="store_true",
+        help="Conduct automatic deduplication of evaluations on startup",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=5000,
+        help="Port to run the web server on (default: 5000)",
+    )
+    args = parser.parse_args()
+
     # Initialize data before starting server
-    init_data()
+    init_data(skip_dedup=not args.deduplicate)
 
     # Run Flask app
     print("\n" + "=" * 60)
     print("Starting Cellmap Challenge Results Viewer")
     print("=" * 60)
-    print(f"Web interface: http://localhost:5000")
+    print(f"Web interface: http://localhost:{args.port}")
     print(f"Neuroglancer viewer: http://localhost:8080")
     print("=" * 60 + "\n")
 
     # # Open browser in a separate thread
     # threading.Thread(target=open_browser, daemon=True).start()
 
-    app.run(debug=True, host="0.0.0.0", port=5000, threaded=True, use_reloader=False)
+    app.run(
+        debug=True, host="0.0.0.0", port=args.port, threaded=True, use_reloader=False
+    )

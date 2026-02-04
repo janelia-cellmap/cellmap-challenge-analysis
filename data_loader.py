@@ -41,12 +41,13 @@ def load_crop_manifest(url=CROP_MANIFEST_URL):
         return {}
 
 
-def load_eval_results(results_dir):
+def load_eval_results(results_dir, eval_ids=None):
     """
-    Load all eval_*.results files into a pandas DataFrame.
+    Load eval_*.results files into a pandas DataFrame.
 
     Args:
         results_dir: Directory containing eval_*.results files
+        eval_ids: Optional set/list of evaluation IDs to load. If None, loads all.
 
     Returns:
         tuple: (df_results, df_aggregate) where df_results has per-crop/organelle metrics
@@ -54,6 +55,10 @@ def load_eval_results(results_dir):
     """
     results = []
     aggregate_results = []
+
+    # Convert to set for O(1) lookup if provided
+    if eval_ids is not None:
+        eval_ids = set(eval_ids)
 
     pattern = os.path.join(results_dir, "eval_*.results")
     files = [f for f in glob.glob(pattern) if not f.endswith("_submitted_only.results")]
@@ -70,6 +75,10 @@ def load_eval_results(results_dir):
             eval_id = int(id_str)
         except ValueError:
             print(f"Skipping file with non-numeric ID: {file_name}")
+            continue
+
+        # Skip if not in the allowed set of evaluation IDs
+        if eval_ids is not None and eval_id not in eval_ids:
             continue
 
         aggregate = {"file_name": file_name, "evaluation_id": eval_id}
