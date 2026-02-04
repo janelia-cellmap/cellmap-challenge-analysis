@@ -11,7 +11,7 @@ CONFIG_FILE = Path(__file__).parent / ".config.json"
 DEFAULT_CONFIG = {
     "RESULTS_DIR": "~/cellmap-segmentation-challenge/results",
     "EVALUATIONS_CSV": "~/cellmap-segmentation-challenge/results/evaluations.csv",
-    "GT_DATA_PATH": "~/cellmap-segmentation-challenge/data/ground_truth.zarr",
+    "GT_DATA_PATH": None,  # Optional - will be skipped if not available
 }
 
 CONFIG_DESCRIPTIONS = {
@@ -20,10 +20,16 @@ CONFIG_DESCRIPTIONS = {
     "GT_DATA_PATH": "Path to ground truth data",
 }
 
+# Keys that are optional and won't prompt user input if missing
+OPTIONAL_KEYS = {"GT_DATA_PATH"}
+
 
 def load_config():
     """
-    Load configuration from file, prompting for missing values if needed.
+    Load configuration from file, prompting for missing required values if needed.
+
+    Optional keys (like GT_DATA_PATH) will not prompt for user input if missing,
+    and will be set to None to indicate they should be skipped downstream.
 
     Returns:
         dict: Configuration dictionary with all required keys
@@ -40,20 +46,22 @@ def load_config():
             print(f"Warning: Could not load config file: {e}")
             config = {}
 
-    # Check if config is empty or missing keys
-    missing_keys = [
-        key for key in DEFAULT_CONFIG.keys() if key not in config or not config[key]
+    # Check for missing required keys (exclude optional keys from prompting)
+    missing_required_keys = [
+        key
+        for key in DEFAULT_CONFIG.keys()
+        if key not in OPTIONAL_KEYS and (key not in config or not config[key])
     ]
 
-    if missing_keys:
+    if missing_required_keys:
         print("\n" + "=" * 60)
         print("Configuration Setup")
         print("=" * 60)
         print("Some configuration values are missing. Please provide them:")
         print()
 
-        # Prompt for missing values
-        for key in missing_keys:
+        # Prompt for missing required values
+        for key in missing_required_keys:
             description = CONFIG_DESCRIPTIONS.get(key, key)
             default_value = DEFAULT_CONFIG.get(key, "")
 
@@ -77,7 +85,7 @@ def load_config():
         print(f"Configuration saved to {CONFIG_FILE}")
         print("=" * 60 + "\n")
 
-    # Ensure all keys exist
+    # Ensure all keys exist with defaults (optional keys may be None)
     for key in DEFAULT_CONFIG.keys():
         if key not in config:
             config[key] = DEFAULT_CONFIG[key]

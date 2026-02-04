@@ -243,15 +243,27 @@ def create_viewer_url(
                     )
 
             # --- Load GT and prediction segmentation layers ---
+            # Track which organelles have GT vs predictions only
+            gt_layers = []
+            pred_layers = []
+            has_any_gt = False
+
             for org in organelles:
                 # Get zarr paths
-                gt_path = get_zarr_path(
-                    results_path=gt_data_path,
-                    evaluation_id=None,
-                    crop=crop,
-                    label=org,
-                    db_csv_filename="evaluations.csv",
-                )
+                gt_path = None
+                gt_array, gt_voxel_size, gt_offset = None, None, None
+                if gt_data_path:
+                    gt_path = get_zarr_path(
+                        results_path=gt_data_path,
+                        evaluation_id=None,
+                        crop=crop,
+                        label=org,
+                        db_csv_filename="evaluations.csv",
+                    )
+                    print(f"GT path ({org}): {gt_path}")
+                    gt_array, gt_voxel_size, gt_offset = load_zarr_array(gt_path)
+                else:
+                    print(f"GT path not configured, skipping GT layer for {org}")
 
                 pred_path = get_zarr_path(
                     results_path=results_path,
@@ -261,16 +273,10 @@ def create_viewer_url(
                     db_csv_filename="evaluations.csv",
                 )
 
-                print(f"GT path ({org}): {gt_path}")
                 print(f"Prediction path ({org}): {pred_path}")
 
-                # Load arrays
-                gt_array, gt_voxel_size, gt_offset = load_zarr_array(gt_path)
+                # Load prediction array
                 pred_array, pred_voxel_size, pred_offset = load_zarr_array(pred_path)
-
-                if gt_array is None:
-                    print(f"Could not load GT array for {org} from {gt_path}, skipping")
-                    continue
 
                 if pred_array is None:
                     print(
@@ -278,29 +284,37 @@ def create_viewer_url(
                     )
                     continue
 
-                # Set dimensions from first successful organelle load
+                # Set dimensions from first successful prediction load
                 if first_dimensions is None:
+                    voxel_size = gt_voxel_size if gt_voxel_size else pred_voxel_size
+                    offset = gt_offset if gt_offset else pred_offset
+                    shape = tuple(gt_array.shape) if gt_array is not None else tuple(pred_array.shape)
                     first_dimensions = neuroglancer.CoordinateSpace(
                         names=["z", "y", "x"],
                         units=["nm", "nm", "nm"],
-                        scales=gt_voxel_size,
+                        scales=voxel_size,
                     )
-                    first_offset = gt_offset
-                    first_voxel_size = gt_voxel_size
-                    first_shape = tuple(gt_array.shape)
+                    first_offset = offset
+                    first_voxel_size = voxel_size
+                    first_shape = shape
                     s.dimensions = first_dimensions
 
-                # Add GT layer for this organelle as segmentation layer
-                gt_layer = neuroglancer.SegmentationLayer(
-                    source=neuroglancer.LocalVolume(
-                        data=gt_array,
-                        voxel_offset=gt_offset,
-                        dimensions=first_dimensions,
-                    ),
-                )
-                s.layers[f"gt_{org}"] = gt_layer
+                # Add GT layer if available
+                if gt_array is not None:
+                    gt_layer = neuroglancer.SegmentationLayer(
+                        source=neuroglancer.LocalVolume(
+                            data=gt_array,
+                            voxel_offset=gt_offset,
+                            dimensions=first_dimensions,
+                        ),
+                    )
+                    s.layers[f"gt_{org}"] = gt_layer
+                    gt_layers.append(f"gt_{org}")
+                    has_any_gt = True
+                else:
+                    print(f"Could not load GT array for {org} from {gt_path}, showing predictions only")
 
-                # Add prediction layer for this organelle as segmentation layer
+                # Add prediction layer
                 pred_layer = neuroglancer.SegmentationLayer(
                     source=neuroglancer.LocalVolume(
                         data=pred_array,
@@ -309,6 +323,7 @@ def create_viewer_url(
                     ),
                 )
                 s.layers[f"pred_{org}"] = pred_layer
+                pred_layers.append(f"pred_{org}")
 
             if (
                 first_dimensions is None
@@ -319,15 +334,33 @@ def create_viewer_url(
                 print("No valid organelle data could be loaded")
                 return None
 
-            # Set layout: show all layers in the same pane
-            all_layers = []
-            if em_loaded:
-                all_layers.append("em")
-            for org in organelles:
-                all_layers.extend([f"gt_{org}", f"pred_{org}"])
-            s.layout = neuroglancer.row_layout(
-                [neuroglancer.LayerGroupViewer(layers=all_layers)]
-            )
+            # Set layout based on GT availability
+            if has_any_gt:
+                # Side-by-side view: GT + EM on left, Predictions + EM on right
+                left_layers = []
+                right_layers = []
+                if em_loaded:
+                    left_layers.append("em")
+                    right_layers.append("em")
+                left_layers.extend(gt_layers)
+                right_layers.extend(pred_layers)
+                s.layout = neuroglancer.row_layout(
+                    [
+                        neuroglancer.LayerGroupViewer(layers=left_layers),
+                        neuroglancer.LayerGroupViewer(layers=right_layers),
+                    ]
+                )
+                print("Using side-by-side layout: GT (left) vs Predictions (right)")
+            else:
+                # Single pane: just EM + Predictions
+                single_pane_layers = []
+                if em_loaded:
+                    single_pane_layers.append("em")
+                single_pane_layers.extend(pred_layers)
+                s.layout = neuroglancer.row_layout(
+                    [neuroglancer.LayerGroupViewer(layers=single_pane_layers)]
+                )
+                print("Using single pane layout (no GT available)")
 
             # Set initial position to center of volume (this resets field of view for each crop)
             center_position = [
