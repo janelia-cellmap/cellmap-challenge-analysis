@@ -515,11 +515,20 @@ function renderMoreSubmissions() {
             <td>${sub.organelle || 'N/A'}</td>
             <td>${sub.created_at || 'N/A'}</td>
             <td>
-                <button class="btn btn-sm btn-success"
-                        onclick="openNeuroglancer(${sub.eval_id}, '${sub.crop}', '${sub.organelle}', event)"
-                        ${!sub.crop || !sub.organelle ? 'disabled' : ''}>
-                    View in Neuroglancer
-                </button>
+                <div class="btn-group btn-group-sm" role="group">
+                    <button class="btn btn-success"
+                            onclick="openNeuroglancer(${sub.eval_id}, '${sub.crop}', '${sub.organelle}', event)"
+                            ${!sub.crop || !sub.organelle ? 'disabled' : ''}
+                            title="View this organelle only">
+                        View ${escapeHtml(sub.organelle || 'Label')}
+                    </button>
+                    <button class="btn btn-outline-success"
+                            onclick="openNeuroglancerAllOrganelles(${sub.eval_id}, '${sub.crop}', event)"
+                            ${!sub.crop ? 'disabled' : ''}
+                            title="View all organelles for this submission and crop">
+                        View All Organelles
+                    </button>
+                </div>
             </td>
         </tr>
     `).join('');
@@ -801,6 +810,57 @@ async function openNeuroglancer(evalId, crop, organelle, evt) {
         }
 
         console.log('Opening Neuroglancer viewer:', data.url);
+
+        // Open in new tab
+        window.open(data.url, '_blank');
+
+    } catch (error) {
+        console.error('Error creating Neuroglancer viewer:', error);
+        alert(`Failed to create Neuroglancer viewer: ${error.message}`);
+    } finally {
+        // Restore button state
+        if (button) {
+            button.textContent = originalText;
+            button.disabled = false;
+        }
+    }
+}
+
+/**
+ * Open Neuroglancer viewer with ALL organelles for a given evaluation and crop
+ */
+async function openNeuroglancerAllOrganelles(evalId, crop, evt) {
+    const actualCrop = crop || currentFilters.crop;
+
+    if (!actualCrop) {
+        alert('Please select a specific crop to view in Neuroglancer.\n\n' +
+              'You can filter by crop using the dropdown above.');
+        return;
+    }
+
+    // Show loading indicator
+    const button = evt ? evt.target : null;
+    const originalText = button ? button.textContent : '';
+    if (button) {
+        button.textContent = 'Loading...';
+        button.disabled = true;
+    }
+
+    try {
+        const params = new URLSearchParams({
+            eval_id: evalId,
+            crop: actualCrop
+            // organelle intentionally omitted — backend loads all available
+        });
+
+        const response = await fetch(`/api/neuroglancer_url?${params}`);
+        const data = await response.json();
+
+        if (data.error) {
+            throw new Error(data.error);
+        }
+
+        console.log('Opening Neuroglancer viewer (all organelles):', data.url);
 
         // Open in new tab
         window.open(data.url, '_blank');
