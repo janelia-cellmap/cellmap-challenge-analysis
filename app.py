@@ -17,7 +17,7 @@ from data_loader import (
     compute_histogram_data,
     get_submissions_in_bin,
 )
-from neuroglancer_utils import initialize_neuroglancer_server, create_viewer_url
+from neuroglancer_utils import initialize_neuroglancer_server, create_viewer_url, get_available_organelles
 from config import load_config, save_config
 from deduplicate_evaluations import deduplicate_evaluations
 
@@ -250,6 +250,33 @@ def bin_submissions():
         return jsonify({"error": str(e)}), 500
 
 
+@app.route("/api/available_organelles")
+def available_organelles():
+    """
+    Get available organelles for a given evaluation and crop.
+
+    Query params:
+        - eval_id: Evaluation ID (required)
+        - crop: Crop name (required)
+
+    Returns:
+        JSON: {organelles: ["mito", "nuc", ...]}
+    """
+    eval_id = request.args.get("eval_id")
+    crop = request.args.get("crop")
+
+    if not eval_id or not crop:
+        return jsonify({"error": "eval_id and crop parameters required"}), 400
+
+    try:
+        eval_id = int(eval_id)
+    except ValueError:
+        return jsonify({"error": "eval_id must be numeric"}), 400
+
+    organelles = get_available_organelles(eval_id, crop, df_results)
+    return jsonify({"organelles": organelles})
+
+
 @app.route("/api/neuroglancer_url")
 def neuroglancer_url():
     """
@@ -259,6 +286,7 @@ def neuroglancer_url():
         - eval_id: Evaluation ID (required)
         - crop: Crop name (required)
         - organelle: Organelle name (optional, if not provided all organelles will be loaded)
+        - organelles: Comma-separated organelle names (optional, overrides organelle if provided)
 
     Returns:
         JSON: {url: "http://localhost:8080/#!{token}"} or {error: "..."}
@@ -266,6 +294,7 @@ def neuroglancer_url():
     eval_id = request.args.get("eval_id")
     crop = request.args.get("crop")
     organelle = request.args.get("organelle", "")
+    organelles_param = request.args.get("organelles", "")
 
     if not eval_id or not crop:
         return jsonify({"error": "eval_id and crop parameters required"}), 400
@@ -283,6 +312,10 @@ def neuroglancer_url():
             ),
             400,
         )
+
+    # If comma-separated organelles provided, use that; otherwise fall back to single organelle
+    if organelles_param:
+        organelle = organelles_param
 
     try:
         url = create_viewer_url(

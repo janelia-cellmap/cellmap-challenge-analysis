@@ -320,3 +320,38 @@ footer, .row.mt-5 {
     color: #004499;
     text-decoration: underline !important;
 }
+
+/* Organelle dropdown */
+.organelle-dropdown {
+    min-width: 180px;
+    max-height: 300px;
+    overflow-y: auto;
+}
+
+.organelle-dropdown .organelle-checklist {
+    max-height: 180px;
+    overflow-y: auto;
+}
+
+.organelle-dropdown .form-check {
+    padding-left: 1.5rem;
+    margin-bottom: 0.15rem;
+}
+
+.organelle-dropdown .form-check-label {
+    font-size: 0.85rem;
+}
+
+.organelle-dropdown .organelle-select-controls {
+    padding: 0 0.25rem;
+}
+
+.organelle-dropdown .organelle-select-controls a {
+    color: #28a745;
+    text-decoration: none;
+    font-weight: 500;
+}
+
+.organelle-dropdown .organelle-select-controls a:hover {
+    text-decoration: underline;
+}

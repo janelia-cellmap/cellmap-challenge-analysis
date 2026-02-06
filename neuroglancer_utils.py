@@ -184,6 +184,7 @@ def create_viewer_url(
     """
     try:
         # If organelle is None or empty, load all available organelles
+        # If comma-separated string, split into list
         if not organelle or organelle == "":
             if results_df is not None:
                 organelles = get_available_organelles(eval_id, crop, results_df)
@@ -194,6 +195,9 @@ def create_viewer_url(
             else:
                 print("Cannot load all organelles without results_df")
                 return None
+        elif "," in organelle:
+            organelles = [o.strip() for o in organelle.split(",") if o.strip()]
+            print(f"Loading selected organelles: {organelles}")
         else:
             organelles = [organelle]
 

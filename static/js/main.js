@@ -140,6 +140,14 @@ function setupEventListeners() {
         await updateHistogram();
         // Note: exclude_missing only affects histogram, not submissions list
     });
+
+    // Load organelle checkboxes when a dropdown is shown (delegated)
+    document.addEventListener('shown.bs.dropdown', (e) => {
+        const dropdownMenu = e.target.nextElementSibling;
+        if (dropdownMenu && dropdownMenu.classList.contains('organelle-dropdown')) {
+            loadOrganelleDropdown(dropdownMenu);
+        }
+    });
 }
 
 /**
@@ -522,12 +530,29 @@ function renderMoreSubmissions() {
                             title="View this organelle only">
                         View ${escapeHtml(sub.organelle || 'Label')}
                     </button>
-                    <button class="btn btn-outline-success"
-                            onclick="openNeuroglancerAllOrganelles(${sub.eval_id}, '${sub.crop}', event)"
-                            ${!sub.crop ? 'disabled' : ''}
-                            title="View all organelles for this submission and crop">
-                        View All Organelles
-                    </button>
+                    <div class="dropdown d-inline-block">
+                        <button class="btn btn-outline-success dropdown-toggle"
+                                type="button"
+                                data-bs-toggle="dropdown"
+                                data-bs-auto-close="outside"
+                                aria-expanded="false"
+                                data-eval-id="${sub.eval_id}"
+                                data-crop="${sub.crop}"
+                                ${!sub.crop ? 'disabled' : ''}
+                                title="Choose organelles to view">
+                            View Organelles
+                        </button>
+                        <div class="dropdown-menu organelle-dropdown p-2"
+                             data-eval-id="${sub.eval_id}"
+                             data-crop="${sub.crop}"
+                             data-loaded="false">
+                            <div class="text-center py-2">
+                                <div class="spinner-border spinner-border-sm text-success" role="status">
+                                    <span class="visually-hidden">Loading...</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </td>
         </tr>
@@ -874,6 +899,123 @@ async function openNeuroglancerAllOrganelles(evalId, crop, evt) {
             button.textContent = originalText;
             button.disabled = false;
         }
+    }
+}
+
+/**
+ * Load organelle checkboxes into a dropdown menu when it's first shown
+ */
+async function loadOrganelleDropdown(dropdownMenu) {
+    if (dropdownMenu.dataset.loaded === 'true') return;
+
+    const evalId = dropdownMenu.dataset.evalId;
+    const crop = dropdownMenu.dataset.crop;
+
+    try {
+        const params = new URLSearchParams({ eval_id: evalId, crop: crop });
+        const response = await fetch(`/api/available_organelles?${params}`);
+        const data = await response.json();
+
+        if (data.error) {
+            dropdownMenu.innerHTML = `<div class="text-danger px-2 py-1">${data.error}</div>`;
+            return;
+        }
+
+        const organelles = data.organelles;
+        if (organelles.length === 0) {
+            dropdownMenu.innerHTML = '<div class="text-muted px-2 py-1">No organelles available</div>';
+            return;
+        }
+
+        let html = `
+            <div class="d-flex justify-content-between mb-1 organelle-select-controls">
+                <a href="#" class="small" onclick="toggleAllOrganelles(this, true); return false;">All</a>
+                <a href="#" class="small" onclick="toggleAllOrganelles(this, false); return false;">None</a>
+            </div>
+            <div class="organelle-checklist">
+        `;
+
+        organelles.forEach(org => {
+            const checkId = `org-${evalId}-${crop}-${org}`;
+            html += `
+                <div class="form-check">
+                    <input class="form-check-input organelle-check" type="checkbox"
+                           value="${org}" id="${checkId}" checked>
+                    <label class="form-check-label" for="${checkId}">${org}</label>
+                </div>
+            `;
+        });
+
+        html += `
+            </div>
+            <div class="mt-2 pt-2 border-top">
+                <button class="btn btn-success btn-sm w-100"
+                        onclick="openNeuroglancerSelected(${evalId}, '${crop}', this)">
+                    Open in Neuroglancer
+                </button>
+            </div>
+        `;
+
+        dropdownMenu.innerHTML = html;
+        dropdownMenu.dataset.loaded = 'true';
+
+    } catch (error) {
+        console.error('Error loading organelles:', error);
+        dropdownMenu.innerHTML = '<div class="text-danger px-2 py-1">Failed to load organelles</div>';
+    }
+}
+
+/**
+ * Toggle all organelle checkboxes in a dropdown
+ */
+function toggleAllOrganelles(link, checked) {
+    const dropdownMenu = link.closest('.organelle-dropdown');
+    dropdownMenu.querySelectorAll('.organelle-check').forEach(cb => {
+        cb.checked = checked;
+    });
+}
+
+/**
+ * Open Neuroglancer with the selected organelles from a dropdown
+ */
+async function openNeuroglancerSelected(evalId, crop, buttonEl) {
+    const dropdownMenu = buttonEl.closest('.organelle-dropdown');
+    const checked = dropdownMenu.querySelectorAll('.organelle-check:checked');
+    const selectedOrganelles = Array.from(checked).map(cb => cb.value);
+
+    if (selectedOrganelles.length === 0) {
+        alert('Please select at least one organelle.');
+        return;
+    }
+
+    // Show loading state
+    const originalText = buttonEl.textContent;
+    buttonEl.textContent = 'Loading...';
+    buttonEl.disabled = true;
+
+    try {
+        const params = new URLSearchParams({
+            eval_id: evalId,
+            crop: crop,
+            organelles: selectedOrganelles.join(',')
+        });
+
+        const response = await fetch(`/api/neuroglancer_url?${params}`);
+        const data = await response.json();
+
+        if (data.error) {
+            throw new Error(data.error);
+        }
+
+        console.log('Opening Neuroglancer viewer (selected organelles):', data.url);
+        window.open(data.url, '_blank');
+
+    } catch (error) {
+        console.error('Error creating Neuroglancer viewer:', error);
+        alert(`Failed to create Neuroglancer viewer: ${error.message}`);
+    } finally {
+        buttonEl.textContent = originalText;
+        buttonEl.disabled = false;
     }
 }
 
