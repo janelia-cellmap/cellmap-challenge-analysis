@@ -14,28 +14,50 @@ Interactive web interface for exploring and visualizing segmentation challenge e
 
 ### Prerequisites
 
-Ensure you have Python 3.8+ installed and access to the cellmap challenge data.
+Access to the cellmap challenge data is required. Choose one of the two setup paths below.
 
-### Installation
+---
 
-1. Navigate to the project directory:
+### Option A: Using pixi (recommended)
+
+[pixi](https://pixi.sh) handles the Python environment and all dependencies for you.
+
+**1. Install pixi** (if you don't have it):
+
 ```bash
-cd cellmap-challenge-analysis
+curl -fsSL https://pixi.sh/install.sh | sh
 ```
 
-2. Install dependencies:
+Then restart your shell or run `source ~/.bashrc` (or `~/.zshrc`).
+
+**2. Run the app:**
+
+```bash
+pixi run start
+```
+
+That's it — pixi will create an isolated environment and install everything on first run.
+
+---
+
+### Option B: Classic pip
+
+**1. Ensure you have Python 3.9+ installed.**
+
+**2. Install dependencies:**
+
 ```bash
 pip install -r requirements.txt
 ```
 
-### Running the Application
+**3. Run the app:**
 
-**Option 1: Using the start script (recommended)**
+*Option 1: Using the start script (recommended)*
 ```bash
 ./start.sh
 ```
 
-**Option 2: Direct Python command**
+*Option 2: Direct Python command*
 ```bash
 python app.py
 ```
