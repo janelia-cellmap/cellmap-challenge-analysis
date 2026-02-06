@@ -42,7 +42,7 @@ def get_zarr_path(
     )
 
 
-def initialize_neuroglancer_server(bind_address="127.0.0.1", port=8080):
+def initialize_neuroglancer_server(bind_address="0.0.0.0", port=8080):
     """
     Initialize the shared Neuroglancer server.
 
