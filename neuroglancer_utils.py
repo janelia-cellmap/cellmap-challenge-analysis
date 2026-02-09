@@ -3,16 +3,14 @@ Neuroglancer integration utilities for viewing predictions vs ground truth.
 """
 
 import os
+import json
 import re
 import neuroglancer
 import zarr
 from upath import UPath
 import pandas as pd
 
-EM_S3_URL_TEMPLATE = (
-    "s3://janelia-cosem-datasets/{dataset_name}/"
-    "{dataset_name}.zarr/recon-1/em/fibsem-uint8"
-)
+EM_S3_URL_TEMPLATE = json.load(open(".config.json", "r"))["EM_S3_URL_TEMPLATE"]
 
 # Global Neuroglancer server instance
 _neuroglancer_server = None
@@ -158,6 +156,56 @@ def get_available_organelles(eval_id, crop, results_df=None):
     return []
 
 
+def get_seg_layer(
+    array=None,
+    voxel_offset=None,
+    dimensions=None,
+    local_path=None,
+    voxel_size=None,
+) -> neuroglancer.SegmentationLayer:
+    if array is not None:
+        layer = neuroglancer.SegmentationLayer(
+            source=neuroglancer.LocalVolume(
+                data=array,
+                voxel_offset=voxel_offset,
+                dimensions=dimensions,
+            ),
+        )
+    elif local_path is not None and voxel_size is not None and voxel_offset is not None:
+        path = "https://cellmap-vm1.int.janelia.org" + local_path.replace(
+            "/nrs/cellmap/", "/nrs/"
+        )
+        # Affine: scale by voxel_size, translate by translation
+        matrix = [
+            [1, 0, 0, voxel_offset[0]],
+            [0, 1, 0, voxel_offset[1]],
+            [0, 0, 1, voxel_offset[2]],
+        ]
+        input_dims = neuroglancer.CoordinateSpace(
+            names=(
+                "d0",
+                "d1",
+                "d2",
+            ),  # or ("x","y","z") depending on the Zarr axis order
+            units=("nm", "nm", "nm"),
+            scales=voxel_size,
+        )
+        transform = neuroglancer.CoordinateSpaceTransform(
+            matrix=matrix,
+            output_dimensions=dimensions,
+            input_dimensions=input_dims,
+        )
+        layer = neuroglancer.SegmentationLayer(
+            source=neuroglancer.LayerDataSource(
+                url=path,
+                transform=transform,
+            )
+        )
+    else:
+        raise ValueError("Either array or local_path and voxel_size must be provided")
+    return layer
+
+
 def create_viewer_url(
     eval_id,
     crop,
@@ -166,6 +214,7 @@ def create_viewer_url(
     evaluations_df=None,
     results_df=None,
     crop_to_dataset=None,
+    return_viewer=False,
 ):
     """
     Create a Neuroglancer viewer URL with raw EM, GT, and prediction layers.
@@ -178,9 +227,12 @@ def create_viewer_url(
         evaluations_df: DataFrame with evaluation metadata (to get data_path)
         results_df: DataFrame with evaluation results (to get available organelles)
         crop_to_dataset: Dict mapping crop number strings to dataset names (for EM data)
+        return_viewer: If True, return the Neuroglancer viewer instance instead of the URL
 
     Returns:
         str: Neuroglancer viewer URL or None if error
+        OR
+        neuroglancer.Viewer: Viewer instance if return_viewer is True
     """
     try:
         # If organelle is None or empty, load all available organelles
@@ -262,7 +314,6 @@ def create_viewer_url(
                         evaluation_id=None,
                         crop=crop,
                         label=org,
-                        db_csv_filename="evaluations.csv",
                     )
                     print(f"GT path ({org}): {gt_path}")
                     gt_array, gt_voxel_size, gt_offset = load_zarr_array(gt_path)
@@ -274,7 +325,6 @@ def create_viewer_url(
                     evaluation_id=eval_id,
                     crop=crop,
                     label=org,
-                    db_csv_filename="evaluations.csv",
                 )
 
                 print(f"Prediction path ({org}): {pred_path}")
@@ -309,12 +359,12 @@ def create_viewer_url(
 
                 # Add GT layer if available
                 if gt_array is not None:
-                    gt_layer = neuroglancer.SegmentationLayer(
-                        source=neuroglancer.LocalVolume(
-                            data=gt_array,
-                            voxel_offset=gt_offset,
-                            dimensions=first_dimensions,
-                        ),
+                    gt_layer = get_seg_layer(
+                        # array=gt_array,
+                        local_path=gt_path,
+                        voxel_offset=gt_offset,
+                        dimensions=first_dimensions,
+                        voxel_size=gt_voxel_size,
                     )
                     s.layers[f"gt_{org}"] = gt_layer
                     gt_layers.append(f"gt_{org}")
@@ -325,12 +375,12 @@ def create_viewer_url(
                     )
 
                 # Add prediction layer
-                pred_layer = neuroglancer.SegmentationLayer(
-                    source=neuroglancer.LocalVolume(
-                        data=pred_array,
-                        voxel_offset=pred_offset,
-                        dimensions=first_dimensions,
-                    ),
+                pred_layer = get_seg_layer(
+                    # array=pred_array,
+                    local_path=pred_path,
+                    voxel_offset=pred_offset,
+                    dimensions=first_dimensions,
+                    voxel_size=pred_voxel_size,
                 )
                 s.layers[f"pred_{org}"] = pred_layer
                 pred_layers.append(f"pred_{org}")
@@ -387,8 +437,12 @@ def create_viewer_url(
 
         url = viewer.get_viewer_url()
         print(f"Created viewer URL: {url}")
+        print(neuroglancer.to_url(viewer.state))
 
-        return url
+        if return_viewer:
+            return viewer
+        else:
+            return url
 
     except Exception as e:
         print(f"Error creating Neuroglancer viewer: {e}")

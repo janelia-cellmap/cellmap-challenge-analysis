@@ -39,7 +39,7 @@ def get_overall_scores(results_file: Path) -> tuple | None:
 
 
 def deduplicate_evaluations(
-    evaluations_csv: str, results_dir: str, output_csv: str
+    evaluations_csv: str, results_dir: str, output_csv: None | str
 ) -> tuple[pd.DataFrame, dict]:
     """
     Deduplicate evaluations by keeping only the latest version
@@ -48,7 +48,7 @@ def deduplicate_evaluations(
     Args:
         evaluations_csv: Path to input evaluations.csv
         results_dir: Directory containing eval_*.results files
-        output_csv: Path to output deduplicated CSV
+        output_csv: Path to output deduplicated CSV. If None, won't save to file, but will still return the deduplicated DataFrame.
 
     Returns:
         Tuple of (deduplicated DataFrame, stats dict)
@@ -133,12 +133,15 @@ def deduplicate_evaluations(
         "duplicates_removed": duplicates_removed,
     }
 
-    # Save deduplicated CSV
-    df_final.to_csv(output_csv, index=False)
-    print(f"\nSaved {len(df_final)} evaluations to {output_csv}")
     print(f"Removed {removed_count} duplicate evaluations")
 
-    return df_final, stats
+    # Save deduplicated CSV
+    if output_csv is not None:
+        df_final.to_csv(output_csv, index=False)
+        print(f"\nSaved {len(df_final)} evaluations to {output_csv}")
+        return df_final, stats
+    else:
+        return df_final, stats
 
 
 def main():

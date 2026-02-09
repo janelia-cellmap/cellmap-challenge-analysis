@@ -15,6 +15,7 @@ CROP_MANIFEST_URL = (
     "https://raw.githubusercontent.com/janelia-cellmap/cellmap-segmentation-challenge/"
     "refs/heads/main/src/cellmap_segmentation_challenge/utils/test_crop_manifest.csv"
 )
+CONFIG = json.load(open(".config.json", "r"))
 
 
 def load_crop_manifest(url=CROP_MANIFEST_URL):
@@ -41,7 +42,7 @@ def load_crop_manifest(url=CROP_MANIFEST_URL):
         return {}
 
 
-def load_eval_results(results_dir, eval_ids=None):
+def load_eval_results(results_dir=CONFIG["RESULTS_DIR"], eval_ids=None):
     """
     Load eval_*.results files into a pandas DataFrame.
 
