@@ -3,6 +3,9 @@
  * Handles filter changes, histogram updates, and drill-down interactions
  */
 
+// Overall metrics that don't have per-crop/organelle data
+const OVERALL_METRICS = ['overall_score', 'overall_instance_score', 'overall_semantic_score'];
+
 // Global state
 let currentFilters = {
     metric: 'overall_score',
@@ -146,6 +149,9 @@ function setupEventListeners() {
         const dropdownMenu = e.target.nextElementSibling;
         if (dropdownMenu && dropdownMenu.classList.contains('organelle-dropdown')) {
             loadOrganelleDropdown(dropdownMenu);
+        }
+        if (dropdownMenu && dropdownMenu.classList.contains('crop-organelle-dropdown')) {
+            loadCropOrganelleDropdown(dropdownMenu);
         }
     });
 }
@@ -501,28 +507,37 @@ function renderMoreSubmissions() {
     const end = Math.min(renderedCount + BATCH_SIZE, currentSubmissions.length);
     const batchSubmissions = currentSubmissions.slice(renderedCount, end);
 
-    const html = batchSubmissions.map(sub => `
-        <tr>
-            <td>
-                <a href="#"
-                   onclick="filterByEvalId(${sub.eval_id}); return false;"
-                   class="text-decoration-none fw-bold filter-link">
-                    eval_${sub.eval_id}
-                </a>
-            </td>
-            <td>
-                <a href="#"
-                   onclick="filterByUsername('${escapeHtml(sub.username || 'Unknown')}'); return false;"
-                   class="text-decoration-none filter-link">
-                    ${sub.username || 'Unknown'}
-                </a>
-            </td>
-            <td>${sub.submission_name || 'N/A'}</td>
-            <td><span class="badge bg-primary">${sub.score.toFixed(4)}</span></td>
-            <td>${sub.crop || 'N/A'}</td>
-            <td>${sub.organelle || 'N/A'}</td>
-            <td>${sub.created_at || 'N/A'}</td>
-            <td>
+    const isOverallMetric = OVERALL_METRICS.includes(currentFilters.metric);
+
+    const html = batchSubmissions.map(sub => {
+        let actionsHtml;
+        if (isOverallMetric) {
+            // For overall metrics: show a dropdown with crop + organelle checkboxes
+            actionsHtml = `
+                <div class="dropdown d-inline-block">
+                    <button class="btn btn-success btn-sm dropdown-toggle"
+                            type="button"
+                            data-bs-toggle="dropdown"
+                            data-bs-auto-close="outside"
+                            aria-expanded="false"
+                            title="Choose crops and organelles to view">
+                        View in Neuroglancer
+                    </button>
+                    <div class="dropdown-menu crop-organelle-dropdown p-2"
+                         data-eval-id="${sub.eval_id}"
+                         data-loaded="false"
+                         style="min-width: 280px; max-height: 400px; overflow-y: auto;">
+                        <div class="text-center py-2">
+                            <div class="spinner-border spinner-border-sm text-success" role="status">
+                                <span class="visually-hidden">Loading...</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        } else {
+            // For per-crop metrics: normal neuroglancer buttons
+            actionsHtml = `
                 <div class="btn-group btn-group-sm" role="group">
                     <button class="btn btn-success"
                             onclick="openNeuroglancer(${sub.eval_id}, '${sub.crop}', '${sub.organelle}', event)"
@@ -554,9 +569,34 @@ function renderMoreSubmissions() {
                         </div>
                     </div>
                 </div>
+            `;
+        }
+
+        return `
+        <tr>
+            <td>
+                <a href="#"
+                   onclick="filterByEvalId(${sub.eval_id}); return false;"
+                   class="text-decoration-none fw-bold filter-link">
+                    eval_${sub.eval_id}
+                </a>
             </td>
+            <td>
+                <a href="#"
+                   onclick="filterByUsername('${escapeHtml(sub.username || 'Unknown')}'); return false;"
+                   class="text-decoration-none filter-link">
+                    ${sub.username || 'Unknown'}
+                </a>
+            </td>
+            <td>${sub.submission_name || 'N/A'}</td>
+            <td><span class="badge bg-primary">${sub.score.toFixed(4)}</span></td>
+            <td>${sub.crop || 'N/A'}</td>
+            <td>${sub.organelle || 'N/A'}</td>
+            <td>${sub.created_at || 'N/A'}</td>
+            <td>${actionsHtml}</td>
         </tr>
-    `).join('');
+    `;
+    }).join('');
 
     tbody.insertAdjacentHTML('beforeend', html);
     renderedCount = end;
@@ -1013,6 +1053,169 @@ async function openNeuroglancerSelected(evalId, crop, buttonEl) {
     } catch (error) {
         console.error('Error creating Neuroglancer viewer:', error);
         alert(`Failed to create Neuroglancer viewer: ${error.message}`);
+    } finally {
+        buttonEl.textContent = originalText;
+        buttonEl.disabled = false;
+    }
+}
+
+/**
+ * Load crop and organelle checkboxes into a dropdown for overall metrics
+ */
+async function loadCropOrganelleDropdown(dropdownMenu) {
+    if (dropdownMenu.dataset.loaded === 'true') return;
+
+    const evalId = dropdownMenu.dataset.evalId;
+
+    try {
+        // Fetch available crops for this evaluation
+        const cropsResponse = await fetch(`/api/available_crops?eval_id=${evalId}`);
+        const cropsData = await cropsResponse.json();
+
+        if (cropsData.error) {
+            dropdownMenu.innerHTML = `<div class="text-danger px-2 py-1">${cropsData.error}</div>`;
+            return;
+        }
+
+        const crops = cropsData.crops;
+        if (crops.length === 0) {
+            dropdownMenu.innerHTML = '<div class="text-muted px-2 py-1">No crops available</div>';
+            return;
+        }
+
+        // Fetch available organelles across all crops (use first crop to get list, then merge)
+        const allOrganelles = new Set();
+        await Promise.all(crops.map(async (crop) => {
+            const orgResponse = await fetch(`/api/available_organelles?eval_id=${evalId}&crop=${crop}`);
+            const orgData = await orgResponse.json();
+            if (orgData.organelles) {
+                orgData.organelles.forEach(o => allOrganelles.add(o));
+            }
+        }));
+
+        const organelles = Array.from(allOrganelles).sort();
+
+        let html = '';
+
+        // Crops section
+        html += `
+            <div class="fw-bold mb-1">Crops</div>
+            <div class="d-flex justify-content-between mb-1">
+                <a href="#" class="small" onclick="toggleAllCheckboxes(this, '.crop-check', true); return false;">All</a>
+                <a href="#" class="small" onclick="toggleAllCheckboxes(this, '.crop-check', false); return false;">None</a>
+            </div>
+            <div class="crop-checklist" style="max-height: 150px; overflow-y: auto;">
+        `;
+        crops.forEach(crop => {
+            const checkId = `crop-${evalId}-${crop}`;
+            html += `
+                <div class="form-check">
+                    <input class="form-check-input crop-check" type="checkbox"
+                           value="${crop}" id="${checkId}" checked>
+                    <label class="form-check-label" for="${checkId}">${crop}</label>
+                </div>
+            `;
+        });
+        html += '</div>';
+
+        // Organelles section
+        html += `
+            <hr class="my-2">
+            <div class="fw-bold mb-1">Organelles</div>
+            <div class="d-flex justify-content-between mb-1">
+                <a href="#" class="small" onclick="toggleAllCheckboxes(this, '.overall-organelle-check', true); return false;">All</a>
+                <a href="#" class="small" onclick="toggleAllCheckboxes(this, '.overall-organelle-check', false); return false;">None</a>
+            </div>
+            <div class="organelle-checklist" style="max-height: 150px; overflow-y: auto;">
+        `;
+        organelles.forEach(org => {
+            const checkId = `overall-org-${evalId}-${org}`;
+            html += `
+                <div class="form-check">
+                    <input class="form-check-input overall-organelle-check" type="checkbox"
+                           value="${org}" id="${checkId}" checked>
+                    <label class="form-check-label" for="${checkId}">${org}</label>
+                </div>
+            `;
+        });
+        html += '</div>';
+
+        // Open button
+        html += `
+            <div class="mt-2 pt-2 border-top">
+                <button class="btn btn-success btn-sm w-100"
+                        onclick="openNeuroglancerMultiCrop(${evalId}, this)">
+                    Open in Neuroglancer
+                </button>
+                <div class="form-text text-muted mt-1">Each crop opens in a separate tab</div>
+            </div>
+        `;
+
+        dropdownMenu.innerHTML = html;
+        dropdownMenu.dataset.loaded = 'true';
+
+    } catch (error) {
+        console.error('Error loading crops/organelles:', error);
+        dropdownMenu.innerHTML = '<div class="text-danger px-2 py-1">Failed to load options</div>';
+    }
+}
+
+/**
+ * Toggle all checkboxes matching a selector within the closest dropdown
+ */
+function toggleAllCheckboxes(link, selector, checked) {
+    const dropdownMenu = link.closest('.crop-organelle-dropdown');
+    dropdownMenu.querySelectorAll(selector).forEach(cb => {
+        cb.checked = checked;
+    });
+}
+
+/**
+ * Open Neuroglancer with selected crops (each in a separate tab) and organelles
+ */
+async function openNeuroglancerMultiCrop(evalId, buttonEl) {
+    const dropdownMenu = buttonEl.closest('.crop-organelle-dropdown');
+    const selectedCrops = Array.from(dropdownMenu.querySelectorAll('.crop-check:checked')).map(cb => cb.value);
+    const selectedOrganelles = Array.from(dropdownMenu.querySelectorAll('.overall-organelle-check:checked')).map(cb => cb.value);
+
+    if (selectedCrops.length === 0) {
+        alert('Please select at least one crop.');
+        return;
+    }
+    if (selectedOrganelles.length === 0) {
+        alert('Please select at least one organelle.');
+        return;
+    }
+
+    // Show loading state
+    const originalText = buttonEl.textContent;
+    buttonEl.textContent = 'Loading...';
+    buttonEl.disabled = true;
+
+    const organellesParam = selectedOrganelles.join(',');
+
+    try {
+        // Open each crop in a separate tab
+        for (const crop of selectedCrops) {
+            const params = new URLSearchParams({
+                eval_id: evalId,
+                crop: crop,
+                organelles: organellesParam
+            });
+
+            const response = await fetch(`/api/neuroglancer_url?${params}`);
+            const data = await response.json();
+
+            if (data.error) {
+                console.error(`Error for crop ${crop}: ${data.error}`);
+                continue;
+            }
+
+            window.open(data.url, '_blank');
+        }
+    } catch (error) {
+        console.error('Error creating Neuroglancer viewers:', error);
+        alert(`Failed to create Neuroglancer viewers: ${error.message}`);
     } finally {
         buttonEl.textContent = originalText;
         buttonEl.disabled = false;

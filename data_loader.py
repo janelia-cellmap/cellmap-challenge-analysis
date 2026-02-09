@@ -204,6 +204,8 @@ def get_filter_options(df_results, df_aggregate):
         "submission_name",
         "data_path",
         "status",
+        "status_x",
+        "status_y",
         "created_at",
         "num_voxels",
         "voxel_size",

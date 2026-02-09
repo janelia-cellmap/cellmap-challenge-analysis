@@ -250,6 +250,32 @@ def bin_submissions():
         return jsonify({"error": str(e)}), 500
 
 
+@app.route("/api/available_crops")
+def available_crops():
+    """
+    Get available crops for a given evaluation.
+
+    Query params:
+        - eval_id: Evaluation ID (required)
+
+    Returns:
+        JSON: {crops: ["crop111", "crop112", ...]}
+    """
+    eval_id = request.args.get("eval_id")
+
+    if not eval_id:
+        return jsonify({"error": "eval_id parameter required"}), 400
+
+    try:
+        eval_id = int(eval_id)
+    except ValueError:
+        return jsonify({"error": "eval_id must be numeric"}), 400
+
+    eval_rows = df_results[df_results["evaluation_id"] == eval_id]
+    crops = sorted(eval_rows["crop"].dropna().unique().tolist())
+    return jsonify({"crops": crops})
+
+
 @app.route("/api/available_organelles")
 def available_organelles():
     """
