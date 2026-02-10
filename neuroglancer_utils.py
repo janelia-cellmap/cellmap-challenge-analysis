@@ -10,7 +10,8 @@ import zarr
 from upath import UPath
 import pandas as pd
 
-EM_S3_URL_TEMPLATE = json.load(open(".config.json", "r"))["EM_S3_URL_TEMPLATE"]
+config = json.load(open(".config.json", "r"))
+EM_S3_URL_TEMPLATE = config["EM_S3_URL_TEMPLATE"]
 
 # Global Neuroglancer server instance
 _neuroglancer_server = None
@@ -172,9 +173,7 @@ def get_seg_layer(
             ),
         )
     elif local_path is not None and voxel_size is not None and voxel_offset is not None:
-        path = "https://cellmap-vm1.int.janelia.org" + local_path.replace(
-            "/nrs/cellmap/", "/nrs/"
-        )
+        path = config["SEMI-PUBLIC_URL"] + local_path.replace("/nrs/cellmap/", "/nrs/")
         # Affine: scale by voxel_size, translate by translation
         matrix = [
             [1, 0, 0, voxel_offset[0]],

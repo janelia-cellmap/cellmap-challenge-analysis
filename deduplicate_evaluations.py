@@ -7,6 +7,8 @@ import json
 import pandas as pd
 from pathlib import Path
 
+config = json.load(open(".config.json", "r"))
+
 
 def get_overall_scores(results_file: Path) -> tuple | None:
     """
@@ -151,25 +153,25 @@ def main():
     parser.add_argument(
         "--input",
         "-i",
-        default="/nrs/cellmap/cellmap-challenge/evaluations.csv",
+        default=config["EVALUATIONS_CSV"],
         help="Input evaluations CSV",
     )
     parser.add_argument(
         "--results-dir",
         "-r",
-        default="/nrs/cellmap/cellmap-challenge",
+        default=config["RESULTS_DIR"],
         help="Directory containing eval_*.results files",
     )
     parser.add_argument(
         "--output",
         "-o",
-        default="/nrs/cellmap/cellmap-challenge/evaluations_deduped.csv",
+        default=config["EVALUATIONS_CSV"].replace(".csv", "_deduplicated.csv"),
         help="Output deduplicated CSV",
     )
 
     args = parser.parse_args()
 
-    df, stats = deduplicate_evaluations(args.input, args.results_dir, args.output)
+    _, stats = deduplicate_evaluations(args.input, args.results_dir, args.output)
 
     print("\nStats:")
     for k, v in stats.items():

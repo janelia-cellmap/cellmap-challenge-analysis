@@ -85,6 +85,8 @@ def main():
                     crop_to_dataset=crop_manifest,
                     return_viewer=True,
                 )
+            if viewer is None:
+                continue  # Skip if viewer creation failed
             ng_link = neuroglancer.to_url(viewer.state)
             output_rows.append([username, eval_id, crop_id, ng_link, ""])
 
@@ -98,4 +100,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-    # make_parallel(n_workers=16)
