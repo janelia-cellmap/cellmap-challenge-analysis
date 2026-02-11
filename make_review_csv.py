@@ -95,8 +95,8 @@ def main(output_csv=OUTPUT_CSV, update_ng_states_only=False):
             state = viewer.state.to_json()
             state.update(
                 {
-                    "gpuMemoryLimit": 10000000000,
-                    "systemMemoryLimit": 20000000000,
+                    "gpuMemoryLimit": 2000000000,
+                    "systemMemoryLimit": 4000000000,
                     "concurrentDownloads": 100000,
                 }
             )
