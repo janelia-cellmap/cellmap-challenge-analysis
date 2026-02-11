@@ -93,6 +93,13 @@ def main(output_csv=OUTPUT_CSV, update_ng_states_only=False):
 
             # Save the viewer state json to a file to shorten the URL
             state = viewer.state.to_json()
+            state.update(
+                {
+                    "gpuMemoryLimit": 10000000000,
+                    "systemMemoryLimit": 20000000000,
+                    "concurrentDownloads": 100000,
+                }
+            )
             state_path = output_path / "ng_states" / f"{eval_id}_crop{crop_id}.json"
             with open(state_path.path, "w") as f:
                 json.dump(state, f)

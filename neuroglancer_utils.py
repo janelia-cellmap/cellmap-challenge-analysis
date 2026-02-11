@@ -5,6 +5,7 @@ Neuroglancer integration utilities for viewing predictions vs ground truth.
 import os
 import json
 import re
+import hashlib
 import neuroglancer
 import zarr
 from upath import UPath
@@ -12,6 +13,88 @@ import pandas as pd
 
 config = json.load(open(".config.json", "r"))
 EM_S3_URL_TEMPLATE = config["EM_S3_URL_TEMPLATE"]
+
+# Fixed color map for organelle layers. Each organelle type always gets the same
+# color, and all segment IDs within a layer are rendered in that single color
+# (via segment_default_color). Colors are grouped by biological family.
+ORGANELLE_COLORS = {
+    # Mitochondria - greens
+    "mito": "#22cc44",
+    "mito_lum": "#33dd55",
+    "mito_mem": "#118833",
+    "mito_ribo": "#44ee66",
+    # ER - blues
+    "er": "#3388ff",
+    "er_lum": "#55aaff",
+    "er_mem": "#1166cc",
+    "er_mem_all": "#2277dd",
+    # ER exit sites - dark blues
+    "eres": "#0044aa",
+    "eres_lum": "#1155bb",
+    "eres_mem": "#003399",
+    # Golgi - yellows/golds
+    "golgi": "#ffcc00",
+    "golgi_lum": "#ffdd33",
+    "golgi_mem": "#ddaa00",
+    # Nucleus - purples
+    "nuc": "#9933ff",
+    "nucpl": "#bb66ff",
+    # Nuclear envelope - violets
+    "ne": "#7722cc",
+    "ne_lum": "#8833dd",
+    "ne_mem": "#6611bb",
+    "ne_mem_all": "#9944ee",
+    # Nuclear pore - dark purples
+    "np": "#550099",
+    "np_in": "#6600aa",
+    "np_out": "#440088",
+    # Lipid droplets - oranges
+    "ld": "#ff8800",
+    "ld_lum": "#ff9933",
+    "ld_mem": "#dd6600",
+    # Lysosomes - reds
+    "lyso": "#ff2200",
+    "lyso_lum": "#ff4433",
+    "lyso_mem": "#cc1100",
+    # Endosomes - teals/cyans
+    "endo": "#00ccbb",
+    "endo_lum": "#33ddcc",
+    "endo_mem": "#009988",
+    # Vesicles - pinks
+    "ves": "#ff66aa",
+    "ves_lum": "#ff88bb",
+    "ves_mem": "#dd4488",
+    # Peroxisomes - browns/ambers
+    "perox": "#cc6633",
+    "perox_lum": "#dd7744",
+    "perox_mem": "#aa4422",
+    # Microtubules - lime/chartreuse
+    "mt": "#88ee00",
+    "mt_in": "#99ff11",
+    "mt_out": "#66cc00",
+    # Chromatin - magentas
+    "chrom": "#ff00ff",
+    "echrom": "#ff33cc",
+    "hchrom": "#cc00cc",
+    # Cell-level structures
+    "cell": "#cccccc",
+    "cyto": "#88bbdd",
+    "ecs": "#aaddaa",
+    "pm": "#666666",
+}
+
+
+def get_organelle_color(organelle_name):
+    """Return a consistent hex color for the given organelle name.
+
+    Uses the predefined ORGANELLE_COLORS map, falling back to a
+    deterministic hash-based color for unknown organelle names.
+    """
+    if organelle_name in ORGANELLE_COLORS:
+        return ORGANELLE_COLORS[organelle_name]
+    # Deterministic fallback: hash the name to produce a stable color
+    h = hashlib.md5(organelle_name.encode()).hexdigest()
+    return f"#{h[:6]}"
 
 # Global Neuroglancer server instance
 _neuroglancer_server = None
@@ -165,6 +248,7 @@ def get_seg_layer(
     dimensions=None,
     local_path=None,
     voxel_size=None,
+    color=None,
 ) -> neuroglancer.SegmentationLayer:
     if array is not None:
         layer = neuroglancer.SegmentationLayer(
@@ -204,6 +288,10 @@ def get_seg_layer(
         )
     else:
         raise ValueError("Either array or local_path and voxel_size must be provided")
+
+    if color is not None:
+        layer.segment_default_color = color
+
     return layer
 
 
@@ -358,6 +446,9 @@ def create_viewer_url(
                     first_shape = shape
                     s.dimensions = first_dimensions
 
+                # Get the fixed color for this organelle
+                org_color = get_organelle_color(org)
+
                 # Add GT layer if available
                 if gt_array is not None:
                     gt_layer = get_seg_layer(
@@ -366,6 +457,7 @@ def create_viewer_url(
                         voxel_offset=gt_offset,
                         dimensions=first_dimensions,
                         voxel_size=gt_voxel_size,
+                        color=org_color,
                     )
                     s.layers[f"gt_{org}"] = gt_layer
                     gt_layers.append(f"gt_{org}")
@@ -382,6 +474,7 @@ def create_viewer_url(
                     voxel_offset=pred_offset if pred_offset else gt_offset,
                     dimensions=first_dimensions,
                     voxel_size=pred_voxel_size if pred_voxel_size else gt_voxel_size,
+                    color=org_color,
                 )
                 s.layers[f"pred_{org}"] = pred_layer
                 pred_layers.append(f"pred_{org}")
