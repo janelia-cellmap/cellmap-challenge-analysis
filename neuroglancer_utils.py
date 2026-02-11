@@ -88,9 +88,7 @@ def load_zarr_array(zarr_path):
                 voxel_size = arr.attrs[attr_name]
                 break
 
-        if voxel_size is None:
-            voxel_size = [1, 1, 1]  # Default
-        else:
+        if voxel_size is not None:
             # Ensure it's a list
             voxel_size = list(voxel_size)
 
@@ -101,13 +99,17 @@ def load_zarr_array(zarr_path):
                 offset = arr.attrs[attr_name]
                 break
 
-        if offset is None:
-            offset = [0, 0, 0]  # Default
-        else:
+        if offset is not None:
             offset = list(offset)
+            if voxel_size is None:
+                voxel_size = [
+                    1.0,
+                    1.0,
+                    1.0,
+                ]  # Assume isotropic 1nm voxels if not specified
 
-        # Convert offset to voxel units
-        offset = [int(o / v) for o, v in zip(offset, voxel_size)]
+            # Convert offset to voxel units
+            offset = [int(o / v) for o, v in zip(offset, voxel_size)]
 
         return arr, voxel_size, offset
 
@@ -377,9 +379,9 @@ def create_viewer_url(
                 pred_layer = get_seg_layer(
                     # array=pred_array,
                     local_path=pred_path,
-                    voxel_offset=pred_offset,
+                    voxel_offset=pred_offset if pred_offset else gt_offset,
                     dimensions=first_dimensions,
-                    voxel_size=pred_voxel_size,
+                    voxel_size=pred_voxel_size if pred_voxel_size else gt_voxel_size,
                 )
                 s.layers[f"pred_{org}"] = pred_layer
                 pred_layers.append(f"pred_{org}")

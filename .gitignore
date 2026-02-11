@@ -5,3 +5,4 @@ __pycache__/
 .claude/
 nohup.out
 *.csv
+ng_states/

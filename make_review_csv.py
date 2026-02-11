@@ -7,7 +7,6 @@ import csv
 import neuroglancer
 from upath import UPath
 from tqdm import tqdm
-from concurrent.futures import ThreadPoolExecutor, as_completed
 
 CSV_HEADERS = ["Username", "Eval ID", "Crop #", "NG Link", "Not garbage"]
 
@@ -31,9 +30,13 @@ def silence():
         sys.stdout, sys.stderr = old_out, old_err
 
 
-def main():
+def main(output_csv=OUTPUT_CSV, update_ng_states_only=False):
     # Create a new CSV file and write the headers
     # Then iterate through the non-redundant submissions and write the relevant data to the CSV file
+    output_path = UPath(output_csv).parent.absolute()
+    (output_path / "ng_states").mkdir(
+        parents=True, exist_ok=True
+    )  # Directory to save viewer state JSON files
 
     # Get evals and
     df_evals, _ = load_eval_results(results_dir=config["RESULTS_DIR"])
@@ -87,12 +90,26 @@ def main():
                 )
             if viewer is None:
                 continue  # Skip if viewer creation failed
-            ng_link = neuroglancer.to_url(viewer.state)
+
+            # Save the viewer state json to a file to shorten the URL
+            state = viewer.state.to_json()
+            state_path = output_path / "ng_states" / f"{eval_id}_crop{crop_id}.json"
+            with open(state_path.path, "w") as f:
+                json.dump(state, f)
+            json_url = config["SEMI-PUBLIC_URL"] + state_path.path.replace(
+                "/nrs/cellmap/", "/nrs/"
+            )
+            ng_link = f"https://neuroglancer-demo.appspot.com/#!{json_url}"
+
+            # ng_link = neuroglancer.to_url(viewer.state)
             output_rows.append([username, eval_id, crop_id, ng_link, ""])
 
+    if update_ng_states_only:
+        return  # Skip writing the CSV if only updating NG states
+
     # Write the output rows to the CSV file
-    with open(OUTPUT_CSV, "w", newline="") as csvfile:
-        writer = csv.writer(csvfile)
+    with open(OUTPUT_CSV, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
         writer.writerow(CSV_HEADERS)
         for row in output_rows:
             writer.writerow(row)
