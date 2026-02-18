@@ -294,10 +294,14 @@ async function updateHistogram() {
         // Store for later use
         currentHistogramData = data;
 
+        // Compute percentages from raw counts
+        const totalCount = data.counts.reduce((a, b) => a + b, 0);
+        const percentages = data.counts.map(c => totalCount > 0 ? (c / totalCount) * 100 : 0);
+
         // Create Plotly histogram
         const trace = {
             x: data.bins,
-            y: data.counts,
+            y: percentages,
             type: 'bar',
             marker: {
                 color: data.bins,
@@ -307,7 +311,7 @@ async function updateHistogram() {
                     title: currentFilters.metric.replace(/_/g, ' ')
                 }
             },
-            hovertemplate: '<b>Score:</b> %{x:.3f}<br><b>Count:</b> %{y}<extra></extra>'
+            hovertemplate: '<b>Score:</b> %{x:.3f}<br><b>Percentage:</b> %{y:.1f}%<extra></extra>'
         };
 
         const layout = {
@@ -320,7 +324,8 @@ async function updateHistogram() {
                 tickformat: '.2f'
             },
             yaxis: {
-                title: 'Number of Submissions'
+                title: 'Percentage of Submissions (%)',
+                ticksuffix: '%'
             },
             hovermode: 'closest',
             margin: { t: 60, b: 60, l: 60, r: 60 }
@@ -344,7 +349,6 @@ async function updateHistogram() {
         histogramDiv.addEventListener('click', handleHistogramBackgroundClick);
 
         // Update info text
-        const totalCount = data.counts.reduce((a, b) => a + b, 0);
         document.getElementById('histogram-info').textContent =
             `Total submissions: ${totalCount} | Click a bar to filter, click background to show all`;
 
