@@ -1,6 +1,6 @@
 __pycache__/
 *.pyc
-.config.json
+.config*.json
 *.lock
 .claude/
 nohup.out

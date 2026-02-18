@@ -90,10 +90,42 @@ def fix_metadata(zarr_path):
 
 
 if __name__ == "__main__":
-    import sys
+    import argparse
 
-    for zarr_path in sys.argv[1:]:
+    parser = argparse.ArgumentParser(description="Fix dtype in Zarr files.")
+    parser.add_argument(
+        "paths",
+        nargs="*",
+        default=[],
+        help="Paths to Zarr files to fix (can be multiple)",
+    )
+    parser.add_argument(
+        "--metadata-only",
+        action="store_true",
+        help="Only fix metadata without changing the actual data type",
+    )
+    parser.add_argument(
+        "--csv_path",
+        type=str,
+        help="Path to a CSV file containing Zarr paths",
+        default=None,
+    )
+
+    args = parser.parse_args()
+    paths = args.paths
+    if args.csv_path:
+        import pandas as pd
+
+        df = pd.read_csv(args.csv_path)
+        csv_paths = df["data_path"].tolist()
+        csv_paths = [UPath(p).with_suffix(".zarr").path for p in csv_paths]
+        paths.extend(csv_paths)
+
+    for zarr_path in paths:
         try:
-            fix_dtype(zarr_path)
+            if args.metadata_only:
+                fix_metadata(zarr_path)
+            else:
+                fix_dtype(zarr_path)
         except Exception as e:
             print(f"An error occurred: {e}")
