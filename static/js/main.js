@@ -13,7 +13,9 @@ let currentFilters = {
     organelle: '',
     excludeMissing: true,
     evalId: null,
-    username: null
+    username: null,
+    dateFrom: null,
+    dateTo: null
 };
 
 let currentHistogramData = null;
@@ -102,6 +104,16 @@ async function loadFilters() {
             organelleSelect.appendChild(option);
         });
 
+        // Set date input min/max bounds
+        if (filters.created_at_min) {
+            document.getElementById('date-from').min = filters.created_at_min;
+            document.getElementById('date-to').min = filters.created_at_min;
+        }
+        if (filters.created_at_max) {
+            document.getElementById('date-from').max = filters.created_at_max;
+            document.getElementById('date-to').max = filters.created_at_max;
+        }
+
     } catch (error) {
         console.error('Error loading filters:', error);
         alert('Failed to load filter options. Please refresh the page.');
@@ -144,6 +156,23 @@ function setupEventListeners() {
         // Note: exclude_missing only affects histogram, not submissions list
     });
 
+    // Date range filters
+    document.getElementById('date-from').addEventListener('change', async (e) => {
+        currentFilters.dateFrom = e.target.value || null;
+        updateUrlFromFilters();
+        updateActiveFiltersDisplay();
+        await updateHistogram();
+        await reloadCurrentBinIfOpen();
+    });
+
+    document.getElementById('date-to').addEventListener('change', async (e) => {
+        currentFilters.dateTo = e.target.value || null;
+        updateUrlFromFilters();
+        updateActiveFiltersDisplay();
+        await updateHistogram();
+        await reloadCurrentBinIfOpen();
+    });
+
     // Load organelle checkboxes when a dropdown is shown (delegated)
     document.addEventListener('shown.bs.dropdown', (e) => {
         const dropdownMenu = e.target.nextElementSibling;
@@ -180,6 +209,12 @@ function updateUrlFromFilters() {
     }
     if (currentFilters.username !== null) {
         params.set('username', currentFilters.username);
+    }
+    if (currentFilters.dateFrom !== null) {
+        params.set('dateFrom', currentFilters.dateFrom);
+    }
+    if (currentFilters.dateTo !== null) {
+        params.set('dateTo', currentFilters.dateTo);
     }
 
     // Update URL without reloading the page
@@ -245,6 +280,18 @@ function restoreFiltersFromUrl() {
         currentFilters.username = username;
     }
 
+    // Restore date range
+    const dateFrom = params.get('dateFrom');
+    if (dateFrom) {
+        currentFilters.dateFrom = dateFrom;
+        document.getElementById('date-from').value = dateFrom;
+    }
+    const dateTo = params.get('dateTo');
+    if (dateTo) {
+        currentFilters.dateTo = dateTo;
+        document.getElementById('date-to').value = dateTo;
+    }
+
     console.log('Restored filters from URL:', currentFilters);
 }
 
@@ -280,6 +327,14 @@ async function updateHistogram() {
         // Add username filter if present
         if (currentFilters.username !== null) {
             params.append('username', currentFilters.username);
+        }
+
+        // Add date range filters if present
+        if (currentFilters.dateFrom !== null) {
+            params.append('date_from', currentFilters.dateFrom);
+        }
+        if (currentFilters.dateTo !== null) {
+            params.append('date_to', currentFilters.dateTo);
         }
 
         const response = await fetch(`/api/histogram_data?${params}`);
@@ -525,7 +580,7 @@ function renderMoreSubmissions() {
                             data-bs-auto-close="outside"
                             aria-expanded="false"
                             title="Choose crops and organelles to view">
-                        View in Neuroglancer
+                        View
                     </button>
                     <div class="dropdown-menu crop-organelle-dropdown p-2"
                          data-eval-id="${sub.eval_id}"
@@ -703,6 +758,14 @@ async function loadAllSubmissions() {
             params.append('username', currentFilters.username);
         }
 
+        // Add date range filters if present
+        if (currentFilters.dateFrom !== null) {
+            params.append('date_from', currentFilters.dateFrom);
+        }
+        if (currentFilters.dateTo !== null) {
+            params.append('date_to', currentFilters.dateTo);
+        }
+
         const response = await fetch(`/api/bin_submissions?${params}`);
         const submissions = await response.json();
 
@@ -775,6 +838,14 @@ async function loadBinSubmissions(binMin, binMax) {
         // Add username filter if present
         if (currentFilters.username !== null) {
             params.append('username', currentFilters.username);
+        }
+
+        // Add date range filters if present
+        if (currentFilters.dateFrom !== null) {
+            params.append('date_from', currentFilters.dateFrom);
+        }
+        if (currentFilters.dateTo !== null) {
+            params.append('date_to', currentFilters.dateTo);
         }
 
         const response = await fetch(`/api/bin_submissions?${params}`);
@@ -992,10 +1063,14 @@ async function loadOrganelleDropdown(dropdownMenu) {
 
         html += `
             </div>
-            <div class="mt-2 pt-2 border-top">
-                <button class="btn btn-success btn-sm w-100"
+            <div class="mt-2 pt-2 border-top d-flex gap-1">
+                <button class="btn btn-success btn-sm flex-fill"
                         onclick="openNeuroglancerSelected(${evalId}, '${crop}', this)">
                     Open in Neuroglancer
+                </button>
+                <button class="btn btn-outline-primary btn-sm flex-fill"
+                        onclick="exportImagesFromOrganelleDropdown(${evalId}, '${crop}', this)">
+                    Export Images
                 </button>
             </div>
         `;
@@ -1144,15 +1219,19 @@ async function loadCropOrganelleDropdown(dropdownMenu) {
         });
         html += '</div>';
 
-        // Open button
+        // Open / export buttons
         html += `
-            <div class="mt-2 pt-2 border-top">
-                <button class="btn btn-success btn-sm w-100"
+            <div class="mt-2 pt-2 border-top d-flex gap-1">
+                <button class="btn btn-success btn-sm flex-fill"
                         onclick="openNeuroglancerMultiCrop(${evalId}, this)">
                     Open in Neuroglancer
                 </button>
-                <div class="form-text text-muted mt-1">Each crop opens in a separate tab</div>
+                <button class="btn btn-outline-primary btn-sm flex-fill"
+                        onclick="exportImagesMultiCrop(${evalId}, this)">
+                    Export Images
+                </button>
             </div>
+            <div class="form-text text-muted mt-1">Each crop opens/exports separately</div>
         `;
 
         dropdownMenu.innerHTML = html;
@@ -1227,6 +1306,91 @@ async function openNeuroglancerMultiCrop(evalId, buttonEl) {
 }
 
 /**
+ * Download images from the export API and trigger a browser download.
+ */
+async function _downloadExportImages(params, buttonEl, defaultFilename) {
+    const originalText = buttonEl.textContent;
+    buttonEl.textContent = 'Generating…';
+    buttonEl.disabled = true;
+
+    try {
+        const response = await fetch(`/api/export_images?${params}`);
+        if (!response.ok) {
+            const data = await response.json().catch(() => ({}));
+            throw new Error(data.error || `Server error ${response.status}`);
+        }
+
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const cd = response.headers.get('Content-Disposition') || '';
+        const match = cd.match(/filename="?([^"]+)"?/);
+        a.download = match ? match[1] : defaultFilename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+
+    } catch (error) {
+        console.error('Export error:', error);
+        alert(`Export failed: ${error.message}`);
+    } finally {
+        buttonEl.textContent = originalText;
+        buttonEl.disabled = false;
+    }
+}
+
+/**
+ * Export images for the selected organelles from an organelle dropdown.
+ */
+async function exportImagesFromOrganelleDropdown(evalId, crop, buttonEl) {
+    const dropdownMenu = buttonEl.closest('.organelle-dropdown');
+    const checked = dropdownMenu.querySelectorAll('.organelle-check:checked');
+    const selectedOrganelles = Array.from(checked).map(cb => cb.value);
+
+    if (selectedOrganelles.length === 0) {
+        alert('Please select at least one organelle.');
+        return;
+    }
+
+    const params = new URLSearchParams({
+        eval_id: evalId,
+        crop: crop,
+        organelles: selectedOrganelles.join(','),
+    });
+    await _downloadExportImages(params, buttonEl, `eval_${evalId}_${crop}.png`);
+}
+
+/**
+ * Export images for selected crops and organelles from the crop-organelle dropdown.
+ */
+async function exportImagesMultiCrop(evalId, buttonEl) {
+    const dropdownMenu = buttonEl.closest('.crop-organelle-dropdown');
+    const selectedCrops = Array.from(dropdownMenu.querySelectorAll('.crop-check:checked')).map(cb => cb.value);
+    const selectedOrganelles = Array.from(dropdownMenu.querySelectorAll('.overall-organelle-check:checked')).map(cb => cb.value);
+
+    if (selectedCrops.length === 0) {
+        alert('Please select at least one crop.');
+        return;
+    }
+    if (selectedOrganelles.length === 0) {
+        alert('Please select at least one organelle.');
+        return;
+    }
+
+    const params = new URLSearchParams({
+        eval_id: evalId,
+        crops: selectedCrops.join(','),
+        organelles: selectedOrganelles.join(','),
+    });
+    const filename = selectedCrops.length === 1
+        ? `eval_${evalId}_${selectedCrops[0]}.png`
+        : `eval_${evalId}_images.zip`;
+    await _downloadExportImages(params, buttonEl, filename);
+}
+
+/**
  * Filter view by evaluation ID
  */
 async function filterByEvalId(evalId) {
@@ -1261,6 +1425,11 @@ async function clearFilter(filterType) {
         currentFilters.evalId = null;
     } else if (filterType === 'username') {
         currentFilters.username = null;
+    } else if (filterType === 'dateRange') {
+        currentFilters.dateFrom = null;
+        currentFilters.dateTo = null;
+        document.getElementById('date-from').value = '';
+        document.getElementById('date-to').value = '';
     }
     updateUrlFromFilters();
     updateActiveFiltersDisplay();
@@ -1275,6 +1444,10 @@ async function clearAllActiveFilters() {
     console.log('Clearing all active filters');
     currentFilters.evalId = null;
     currentFilters.username = null;
+    currentFilters.dateFrom = null;
+    currentFilters.dateTo = null;
+    document.getElementById('date-from').value = '';
+    document.getElementById('date-to').value = '';
     updateUrlFromFilters();
     updateActiveFiltersDisplay();
     await updateHistogram();
@@ -1306,6 +1479,18 @@ function updateActiveFiltersDisplay() {
                 <span class="filter-label">Username:</span>
                 <span class="filter-value">${escapeHtml(currentFilters.username)}</span>
                 <button class="remove-filter" onclick="clearFilter('username')" title="Remove filter">×</button>
+            </div>
+        `);
+    }
+
+    if (currentFilters.dateFrom !== null || currentFilters.dateTo !== null) {
+        const from = currentFilters.dateFrom || '…';
+        const to = currentFilters.dateTo || '…';
+        badges.push(`
+            <div class="filter-badge">
+                <span class="filter-label">Created:</span>
+                <span class="filter-value">${from} → ${to}</span>
+                <button class="remove-filter" onclick="clearFilter('dateRange')" title="Remove filter">×</button>
             </div>
         `);
     }

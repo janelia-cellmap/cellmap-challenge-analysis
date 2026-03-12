@@ -134,6 +134,10 @@ def load_evaluations_csv(csv_path):
     # Clean up column names (remove BOM if present)
     df.columns = [col.replace("\ufeff", "") for col in df.columns]
 
+    # Parse created_at as datetime
+    if "created_at" in df.columns:
+        df["created_at"] = pd.to_datetime(df["created_at"], errors="coerce", utc=True)
+
     return df
 
 
@@ -237,7 +241,27 @@ def get_filter_options(df_results, df_aggregate):
         else []
     )
 
-    return {"metrics": all_metrics, "crops": crops, "organelles": organelles}
+    # Get created_at date range
+    created_at_min = None
+    created_at_max = None
+    for df in [df_aggregate, df_results]:
+        if "created_at" in df.columns:
+            valid = df["created_at"].dropna()
+            if not valid.empty:
+                lo = valid.min()
+                hi = valid.max()
+                if created_at_min is None or lo < created_at_min:
+                    created_at_min = lo
+                if created_at_max is None or hi > created_at_max:
+                    created_at_max = hi
+
+    return {
+        "metrics": all_metrics,
+        "crops": crops,
+        "organelles": organelles,
+        "created_at_min": created_at_min.date().isoformat() if created_at_min is not None else None,
+        "created_at_max": created_at_max.date().isoformat() if created_at_max is not None else None,
+    }
 
 
 def compute_metric_series(df, metric_or_expr):
@@ -278,9 +302,9 @@ def compute_metric_series(df, metric_or_expr):
     return s.astype(float)
 
 
-def filter_dataframe(df, crop=None, organelle=None, eval_id=None, username=None):
+def filter_dataframe(df, crop=None, organelle=None, eval_id=None, username=None, date_from=None, date_to=None):
     """
-    Filter DataFrame by crop, organelle, eval_id, and/or username.
+    Filter DataFrame by crop, organelle, eval_id, username, and/or date range.
 
     Args:
         df: pandas DataFrame
@@ -288,6 +312,8 @@ def filter_dataframe(df, crop=None, organelle=None, eval_id=None, username=None)
         organelle: Organelle name to filter by (optional)
         eval_id: Evaluation ID to filter by (optional)
         username: Username to filter by (optional)
+        date_from: Start date string 'YYYY-MM-DD' inclusive (optional)
+        date_to: End date string 'YYYY-MM-DD' inclusive (optional)
 
     Returns:
         Filtered pandas DataFrame
@@ -301,6 +327,15 @@ def filter_dataframe(df, crop=None, organelle=None, eval_id=None, username=None)
     # Apply username filter
     if username and username != "":
         mask &= df["username"] == username
+
+    # Apply date range filter on created_at
+    if "created_at" in df.columns:
+        if date_from:
+            ts_from = pd.Timestamp(date_from, tz="UTC")
+            mask &= df["created_at"] >= ts_from
+        if date_to:
+            ts_to = pd.Timestamp(date_to, tz="UTC") + pd.Timedelta(days=1)
+            mask &= df["created_at"] < ts_to
 
     # Apply existing crop/organelle filters
     if crop and crop != "":
@@ -321,6 +356,8 @@ def compute_histogram_data(
     exclude_missing=True,
     eval_id=None,
     username=None,
+    date_from=None,
+    date_to=None,
 ):
     """
     Compute histogram data for a given metric with filters.
@@ -334,12 +371,14 @@ def compute_histogram_data(
         exclude_missing: Whether to exclude missing values
         eval_id: Evaluation ID filter (optional)
         username: Username filter (optional)
+        date_from: Start date 'YYYY-MM-DD' inclusive (optional)
+        date_to: End date 'YYYY-MM-DD' inclusive (optional)
 
     Returns:
         dict: {bins: [...], counts: [...], bin_edges: [...]}
     """
     # Filter data
-    filtered = filter_dataframe(df, crop, organelle, eval_id, username)
+    filtered = filter_dataframe(df, crop, organelle, eval_id, username, date_from, date_to)
 
     # Exclude missing if requested
     if exclude_missing and "is_missing" in filtered.columns:
@@ -378,6 +417,8 @@ def get_submissions_in_bin(
     organelle=None,
     eval_id=None,
     username=None,
+    date_from=None,
+    date_to=None,
 ):
     """
     Get submissions with metric values in a specific bin range, or all submissions if no bin specified.
@@ -391,12 +432,14 @@ def get_submissions_in_bin(
         organelle: Organelle filter (optional)
         eval_id: Evaluation ID filter (optional)
         username: Username filter (optional)
+        date_from: Start date 'YYYY-MM-DD' inclusive (optional)
+        date_to: End date 'YYYY-MM-DD' inclusive (optional)
 
     Returns:
         list: Submission records with eval_id, username, score, etc.
     """
     # Filter data
-    filtered = filter_dataframe(df, crop, organelle, eval_id, username)
+    filtered = filter_dataframe(df, crop, organelle, eval_id, username, date_from, date_to)
 
     # Get metric values
     values = compute_metric_series(filtered, metric)

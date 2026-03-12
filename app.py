@@ -3,9 +3,13 @@ Flask web application for interactive visualization of cellmap challenge results
 """
 
 import argparse
-from flask import Flask, render_template, jsonify, request
-from flask_cors import CORS
+import io
+import os
 import webbrowser
+import zipfile
+
+from flask import Flask, render_template, jsonify, request, send_file
+from flask_cors import CORS
 
 # Import local modules
 from data_loader import (
@@ -17,7 +21,11 @@ from data_loader import (
     compute_histogram_data,
     get_submissions_in_bin,
 )
-from neuroglancer_utils import initialize_neuroglancer_server, create_viewer_url, get_available_organelles
+from neuroglancer_utils import (
+    initialize_neuroglancer_server,
+    create_viewer_url,
+    get_available_organelles,
+)
 from config import load_config, save_config
 from deduplicate_evaluations import deduplicate_evaluations
 
@@ -59,7 +67,7 @@ def run_deduplication(config):
 
         # Update config to point to deduplicated file
         config["EVALUATIONS_CSV"] = output_csv
-        save_config(config)
+        # save_config(config)
         print(f"  Updated config to use: {output_csv}")
 
     except Exception as e:
@@ -69,7 +77,7 @@ def run_deduplication(config):
     return config
 
 
-def init_data(skip_dedup=True):
+def init_data(skip_dedup=False):
     """Load all data on startup."""
     global df_results, df_aggregate, df_evaluations, filter_options, crop_to_dataset
     global config, EVALUATIONS_CSV
@@ -144,6 +152,8 @@ def histogram_data():
         - exclude_missing: Exclude missing values (optional, default=true)
         - eval_id: Evaluation ID filter (optional)
         - username: Username filter (optional)
+        - date_from: Start date 'YYYY-MM-DD' inclusive (optional)
+        - date_to: End date 'YYYY-MM-DD' inclusive (optional)
 
     Returns:
         JSON: {bins: [...], counts: [...], bin_edges: [...], bin_width: float}
@@ -155,6 +165,8 @@ def histogram_data():
     exclude_missing = request.args.get("exclude_missing", "true").lower() == "true"
     eval_id = request.args.get("eval_id")
     username = request.args.get("username", "")
+    date_from = request.args.get("date_from", "") or None
+    date_to = request.args.get("date_to", "") or None
 
     if not metric:
         return jsonify({"error": "Metric parameter required"}), 400
@@ -180,6 +192,8 @@ def histogram_data():
             exclude_missing=exclude_missing,
             eval_id=eval_id,
             username=username,
+            date_from=date_from,
+            date_to=date_to,
         )
         return jsonify(hist_data)
     except Exception as e:
@@ -199,6 +213,8 @@ def bin_submissions():
         - organelle: Organelle filter (optional)
         - eval_id: Evaluation ID filter (optional)
         - username: Username filter (optional)
+        - date_from: Start date 'YYYY-MM-DD' inclusive (optional)
+        - date_to: End date 'YYYY-MM-DD' inclusive (optional)
 
     Returns:
         JSON: [{eval_id, username, score, submission_name, created_at}, ...]
@@ -210,6 +226,8 @@ def bin_submissions():
     organelle = request.args.get("organelle", "")
     eval_id = request.args.get("eval_id")
     username = request.args.get("username", "")
+    date_from = request.args.get("date_from", "") or None
+    date_to = request.args.get("date_to", "") or None
 
     if not metric:
         return jsonify({"error": "metric parameter required"}), 400
@@ -244,6 +262,8 @@ def bin_submissions():
             organelle=organelle,
             eval_id=eval_id,
             username=username,
+            date_from=date_from,
+            date_to=date_to,
         )
         return jsonify(submissions)
     except Exception as e:
@@ -358,6 +378,118 @@ def neuroglancer_url():
             return jsonify({"url": url})
         else:
             return jsonify({"error": "Failed to create Neuroglancer viewer"}), 500
+
+    except Exception as e:
+        import traceback
+
+        traceback.print_exc()
+        return jsonify({"error": str(e)}), 500
+
+
+_NG_APP_BASE = "https://neuroglancer-demo.appspot.com/#!"
+_NG_STATES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ng_states")
+
+
+def _collect_ng_links(eval_id: int, crop_names: list[str]) -> list[str]:
+    """
+    Return Neuroglancer demo links for crops that have pre-computed state JSON files.
+
+    Uses the same path transformation as neuroglancer_utils: strips '/nrs/cellmap/'
+    prefix to '/nrs/' so the file-server URL matches the public mount point.
+    """
+    semi_public_url = config.get("SEMI-PUBLIC_URL", "").rstrip("/")
+    if not semi_public_url:
+        return []
+
+    links = []
+    for crop in crop_names:
+        state_path = os.path.join(_NG_STATES_DIR, f"{eval_id}_{crop}.json")
+        if os.path.exists(state_path):
+            # Mirror the path transformation used by neuroglancer_utils
+            server_path = state_path.replace("/nrs/cellmap/", "/nrs/")
+            file_url = semi_public_url + server_path
+            links.append(f"{crop}: {_NG_APP_BASE}{file_url}")
+
+    return links
+
+
+@app.route("/api/export_images")
+def export_images():
+    """
+    Generate and download GT vs. prediction comparison images.
+
+    Query params:
+        - eval_id: Evaluation ID (required)
+        - crop: Crop name (optional; if omitted all crops are exported)
+        - organelles: Comma-separated organelle names (optional)
+
+    Returns:
+        Single PNG when one crop is requested, ZIP of PNGs otherwise.
+    """
+    from make_eval_images import generate_eval_images_buffers
+
+    eval_id = request.args.get("eval_id")
+    crop = request.args.get("crop", "")
+    crops_param = request.args.get("crops", "")
+    organelles_param = request.args.get("organelles", "")
+
+    if not eval_id:
+        return jsonify({"error": "eval_id parameter required"}), 400
+
+    try:
+        eval_id = int(eval_id)
+    except ValueError:
+        return jsonify({"error": "eval_id must be numeric"}), 400
+
+    # Support single `crop` or comma-separated `crops`; `crop` takes precedence
+    if crop:
+        crops = [crop]
+    elif crops_param:
+        crops = [c for c in crops_param.split(",") if c]
+    else:
+        crops = None
+    organelles = (
+        [o for o in organelles_param.split(",") if o] if organelles_param else None
+    )
+
+    try:
+        buffers = generate_eval_images_buffers(
+            eval_id,
+            crops=crops,
+            organelles=organelles,
+            evaluations_df=df_evaluations,
+            crop_to_dataset_map=crop_to_dataset,
+        )
+
+        if not buffers:
+            return jsonify({"error": "No images could be generated"}), 404
+
+        if len(buffers) == 1:
+            crop_name, png_bytes = next(iter(buffers.items()))
+            return send_file(
+                io.BytesIO(png_bytes),
+                mimetype="image/png",
+                as_attachment=True,
+                download_name=f"eval_{eval_id}_{crop_name}.png",
+            )
+
+        zip_buf = io.BytesIO()
+        with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for crop_name, png_bytes in buffers.items():
+                zf.writestr(f"{crop_name}.png", png_bytes)
+
+            # Include Neuroglancer links for crops that have pre-computed state files
+            ng_links = _collect_ng_links(eval_id, sorted(buffers.keys()))
+            if ng_links:
+                zf.writestr("neuroglancer_links.txt", "\n".join(ng_links) + "\n")
+
+        zip_buf.seek(0)
+        return send_file(
+            zip_buf,
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name=f"eval_{eval_id}_images.zip",
+        )
 
     except Exception as e:
         import traceback

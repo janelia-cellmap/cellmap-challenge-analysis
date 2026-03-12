@@ -402,47 +402,37 @@ def _make_eval_image(
 # Public API
 # ---------------------------------------------------------------------------
 
-def make_eval_images(
+def _prepare_eval_data(
     eval_id: int,
-    output_dir: str | None = None,
-    crops: list[str] | None = None,
-    organelles: list[str] | None = None,
-):
+    crops: list[str] | None,
+    organelles: list[str] | None,
+    evaluations_df=None,
+    crop_to_dataset_map: dict | None = None,
+) -> tuple | None:
     """
-    Generate one side-by-side GT vs. prediction PNG per crop.
+    Load and validate the data needed to generate eval images.
 
-    For each crop all organelles are overlaid with canonical colors.
-    Arrays are aligned via their physical (nm) coordinates.
-    Raw EM data is loaded from S3 (if s3fs is installed) and restricted
-    to the GT+prediction union bounding box.
-
-    Args:
-        eval_id:    Evaluation ID.
-        output_dir: Output directory (default: <RESULTS_DIR>/eval_images/<eval_id>/).
-        crops:      Restrict to these crop names (None = all).
-        organelles: Restrict to these organelle names (None = all).
+    Returns:
+        (pred_zarr_root, crop_to_orgs, crop_to_dataset) on success, or None on error.
     """
-    # Output directory
-    if output_dir is None:
-        output_dir = os.path.join(RESULTS_DIR, "eval_images", str(eval_id))
-    Path(output_dir).mkdir(parents=True, exist_ok=True)
-    print(f"Output directory: {output_dir}")
-
     # Look up prediction data path
-    df_evals = pd.read_csv(EVALUATIONS_CSV)
-    df_evals.columns = [c.replace("\ufeff", "") for c in df_evals.columns]
+    if evaluations_df is not None:
+        df_evals = evaluations_df
+    else:
+        df_evals = pd.read_csv(EVALUATIONS_CSV)
+        df_evals.columns = [c.replace("\ufeff", "") for c in df_evals.columns]
+
     row = df_evals[df_evals["evaluation_id"] == int(eval_id)]
     if row.empty:
-        print(f"Evaluation ID {eval_id} not found in {EVALUATIONS_CSV}")
-        return
+        print(f"Evaluation ID {eval_id} not found in evaluations CSV")
+        return None
     pred_zarr_root = row.iloc[0]["data_path"] + ".zarr"
-    print(f"Prediction zarr root: {pred_zarr_root}")
 
     # Load results file → {crop: [organelle, ...]}
     results_file = os.path.join(RESULTS_DIR, f"eval_{eval_id}.results")
     if not os.path.exists(results_file):
         print(f"Results file not found: {results_file}")
-        return
+        return None
 
     with open(results_file) as f:
         results = json.load(f)
@@ -461,29 +451,37 @@ def make_eval_images(
         if crop not in skip_keys and (crops is None or crop in crops)
     }
     crop_to_orgs = {c: orgs for c, orgs in crop_to_orgs.items() if orgs}
-    print(f"Processing {len(crop_to_orgs)} crops")
 
-    # Optionally load crop manifest for EM lookups
-    crop_to_dataset: dict[str, str] = {}
-    if _HAS_S3FS and EM_S3_URL_TEMPLATE:
-        try:
-            df_manifest = pd.read_csv(CROP_MANIFEST_URL)
-            crop_to_dataset = (
-                df_manifest.drop_duplicates(subset=["crop_name"])[["crop_name", "dataset"]]
-                .set_index("crop_name")["dataset"]
-                .to_dict()
-            )
-            crop_to_dataset = {str(k): v for k, v in crop_to_dataset.items()}
-            print(f"Loaded crop manifest ({len(crop_to_dataset)} entries)")
-        except Exception as e:
-            print(f"  Warning: could not load crop manifest: {e}")
+    # Crop manifest for EM lookups
+    if crop_to_dataset_map is not None:
+        crop_to_dataset: dict[str, str] = crop_to_dataset_map
+    else:
+        crop_to_dataset = {}
+        if _HAS_S3FS and EM_S3_URL_TEMPLATE:
+            try:
+                df_manifest = pd.read_csv(CROP_MANIFEST_URL)
+                crop_to_dataset = (
+                    df_manifest.drop_duplicates(subset=["crop_name"])[["crop_name", "dataset"]]
+                    .set_index("crop_name")["dataset"]
+                    .to_dict()
+                )
+                crop_to_dataset = {str(k): v for k, v in crop_to_dataset.items()}
+            except Exception as e:
+                print(f"  Warning: could not load crop manifest: {e}")
 
-    # Generate one PNG per crop
+    return pred_zarr_root, crop_to_orgs, crop_to_dataset
+
+
+def _iter_crop_figures(eval_id: int, pred_zarr_root: str, crop_to_orgs: dict, crop_to_dataset: dict):
+    """
+    Yield (crop_name, figure) for each crop in crop_to_orgs.
+
+    Caller is responsible for closing each figure after use.
+    """
     for crop, org_list in sorted(crop_to_orgs.items()):
         print(f"\nCrop: {crop}  ({len(org_list)} organelles)")
 
-        # Collect arrays and physical bounds
-        gt_arrays:   dict[str, tuple] = {}  # org -> (arr, trans, vs)
+        gt_arrays:   dict[str, tuple] = {}
         pred_arrays: dict[str, tuple] = {}
 
         z_mins, z_maxs = [], []
@@ -494,7 +492,7 @@ def make_eval_images(
             gt_path   = os.path.join(GT_DATA_PATH, crop, org) if GT_DATA_PATH else None
             pred_path = os.path.join(pred_zarr_root, crop, org)
 
-            gt_arr, gt_t, gt_vs     = _load_zarr_meta(gt_path) if gt_path else (None, None, None)
+            gt_arr, gt_t, gt_vs       = _load_zarr_meta(gt_path) if gt_path else (None, None, None)
             pred_arr, pred_t, pred_vs = _load_zarr_meta(pred_path)
 
             if gt_arr is None and pred_arr is None:
@@ -516,11 +514,9 @@ def make_eval_images(
             print(f"  No valid data for {crop}, skipping")
             continue
 
-        # Union bounding box (physical nm) — center z used for slicing
         union_z_center = (min(z_mins) + max(z_maxs)) / 2
         canvas_bounds  = (min(y_mins), max(y_maxs), min(x_mins), max(x_maxs))
 
-        # Extract 2D slices at the union center z
         gt_slices_2d:   dict[str, tuple] = {}
         pred_slices_2d: dict[str, tuple] = {}
 
@@ -536,7 +532,6 @@ def make_eval_images(
                 sl, ext = _extract_slice_at_z(pred_arr, pred_t, pred_vs, union_z_center)
                 pred_slices_2d[org] = (sl, ext)
 
-        # Optional EM background (axis limits will clip it to canvas_bounds)
         em_data = None
         crop_num     = crop.removeprefix("crop")
         dataset_name = crop_to_dataset.get(crop_num)
@@ -548,7 +543,6 @@ def make_eval_images(
             if em_slice_2d is not None:
                 em_data = (em_slice_2d, em_extent)
 
-        # Build and save figure
         fig = _make_eval_image(
             gt_org_slices=gt_slices_2d,
             pred_org_slices=pred_slices_2d,
@@ -557,6 +551,42 @@ def make_eval_images(
             title=f"eval {eval_id}  |  {crop}",
         )
 
+        yield crop, fig
+
+
+def make_eval_images(
+    eval_id: int,
+    output_dir: str | None = None,
+    crops: list[str] | None = None,
+    organelles: list[str] | None = None,
+):
+    """
+    Generate one side-by-side GT vs. prediction PNG per crop.
+
+    For each crop all organelles are overlaid with canonical colors.
+    Arrays are aligned via their physical (nm) coordinates.
+    Raw EM data is loaded from S3 (if s3fs is installed) and restricted
+    to the GT+prediction union bounding box.
+
+    Args:
+        eval_id:    Evaluation ID.
+        output_dir: Output directory (default: <RESULTS_DIR>/eval_images/<eval_id>/).
+        crops:      Restrict to these crop names (None = all).
+        organelles: Restrict to these organelle names (None = all).
+    """
+    if output_dir is None:
+        output_dir = os.path.join(RESULTS_DIR, "eval_images", str(eval_id))
+    Path(output_dir).mkdir(parents=True, exist_ok=True)
+    print(f"Output directory: {output_dir}")
+
+    result = _prepare_eval_data(eval_id, crops, organelles)
+    if result is None:
+        return
+    pred_zarr_root, crop_to_orgs, crop_to_dataset = result
+    print(f"Prediction zarr root: {pred_zarr_root}")
+    print(f"Processing {len(crop_to_orgs)} crops")
+
+    for crop, fig in _iter_crop_figures(eval_id, pred_zarr_root, crop_to_orgs, crop_to_dataset):
         out_path = os.path.join(output_dir, f"{crop}.png")
         fig.savefig(out_path, dpi=150, bbox_inches="tight",
                     facecolor=fig.get_facecolor())
@@ -564,6 +594,48 @@ def make_eval_images(
         print(f"  Saved → {out_path}")
 
     print("\nDone.")
+
+
+def generate_eval_images_buffers(
+    eval_id: int,
+    crops: list[str] | None = None,
+    organelles: list[str] | None = None,
+    evaluations_df=None,
+    crop_to_dataset_map: dict | None = None,
+) -> dict[str, bytes]:
+    """
+    Generate side-by-side GT vs. prediction images in memory.
+
+    Like make_eval_images but returns PNG bytes instead of saving to disk.
+    Accepts pre-loaded DataFrames to avoid redundant I/O when called from app.py.
+
+    Args:
+        eval_id:             Evaluation ID.
+        crops:               Restrict to these crop names (None = all).
+        organelles:          Restrict to these organelle names (None = all).
+        evaluations_df:      Pre-loaded evaluations DataFrame (optional).
+        crop_to_dataset_map: Pre-loaded crop→dataset mapping (optional).
+
+    Returns:
+        {crop_name: png_bytes} dict (empty on error).
+    """
+    import io
+
+    result = _prepare_eval_data(eval_id, crops, organelles, evaluations_df, crop_to_dataset_map)
+    if result is None:
+        return {}
+    pred_zarr_root, crop_to_orgs, crop_to_dataset = result
+
+    buffers: dict[str, bytes] = {}
+    for crop, fig in _iter_crop_figures(eval_id, pred_zarr_root, crop_to_orgs, crop_to_dataset):
+        buf = io.BytesIO()
+        fig.savefig(buf, dpi=150, bbox_inches="tight", format="png",
+                    facecolor=fig.get_facecolor())
+        plt.close(fig)
+        buf.seek(0)
+        buffers[crop] = buf.getvalue()
+
+    return buffers
 
 
 # ---------------------------------------------------------------------------
