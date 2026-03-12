@@ -16,6 +16,8 @@ numpy = ">=1.24.0"
 neuroglancer = ">=2.0.0"
 zarr = "<3.0.0"
 universal-pathlib = ">=0.1.0"
+matplotlib = ">=3.7.0"
 
 [tasks]
 start = "python app.py"
+eval-images = "python make_eval_images.py"
