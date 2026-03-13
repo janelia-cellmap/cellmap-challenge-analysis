@@ -126,8 +126,8 @@ def _load_zarr_meta(zarr_path: str):
     try:
         arr = zarr.open(zarr_path, mode="r")
         attrs = dict(arr.attrs)
-        translation = np.array(attrs.get("translation", [0.0, 0.0, 0.0]), dtype=float)
-        voxel_size  = np.array(attrs.get("voxel_size",  [1.0, 1.0, 1.0]), dtype=float)
+        translation = np.array(attrs.get("translation", attrs.get("offset",     [0.0, 0.0, 0.0])), dtype=float)
+        voxel_size  = np.array(attrs.get("voxel_size",  attrs.get("resolution", [1.0, 1.0, 1.0])), dtype=float)
         return arr, translation, voxel_size
     except Exception:
         return None, None, None
