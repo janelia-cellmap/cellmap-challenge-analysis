@@ -105,7 +105,7 @@ def main(output_csv=OUTPUT_CSV, update_ng_states_only=False):
                 json.dump(state, f)
             json_url = config["SEMI-PUBLIC_URL"] + state_path.path.replace(
                 "/nrs/cellmap/", "/nrs/"
-            )
+            ).replace("/prfs/cellmap/cellmap/", "/prfs/")
             ng_link = f"https://neuroglancer-demo.appspot.com/#!{json_url}"
 
             # ng_link = neuroglancer.to_url(viewer.state)

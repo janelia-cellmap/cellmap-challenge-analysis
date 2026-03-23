@@ -407,7 +407,9 @@ def _collect_ng_links(eval_id: int, crop_names: list[str]) -> list[str]:
         state_path = os.path.join(_NG_STATES_DIR, f"{eval_id}_{crop}.json")
         if os.path.exists(state_path):
             # Mirror the path transformation used by neuroglancer_utils
-            server_path = state_path.replace("/nrs/cellmap/", "/nrs/")
+            server_path = state_path.replace("/nrs/cellmap/", "/nrs/").replace(
+                "/prfs/cellmap/cellmap/", "/prfs/"
+            )
             file_url = semi_public_url + server_path
             links.append(f"{crop}: {_NG_APP_BASE}{file_url}")
 

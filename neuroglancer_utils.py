@@ -97,6 +97,7 @@ def get_organelle_color(organelle_name):
     h = hashlib.md5(organelle_name.encode()).hexdigest()
     return f"#{h[:6]}"
 
+
 # Global Neuroglancer server instance
 _neuroglancer_server = None
 _neuroglancer_port = None
@@ -114,6 +115,13 @@ def get_zarr_path(
     """
     if evaluation_id is not None:
         db_csv_path = UPath(results_path).parent / db_csv_filename
+        if not db_csv_path.exists():
+            # Try working directory as fallback (in case results_path is relative and not rooted at the same level as the CSV)
+            db_csv_path = UPath(os.getcwd()) / db_csv_filename
+            if not db_csv_path.exists():
+                raise FileNotFoundError(
+                    f"Could not find {db_csv_filename} at {results_path} or current working directory"
+                )
         db = pd.read_csv(db_csv_path.path)
 
         row = db[db["evaluation_id"] == evaluation_id]
@@ -279,7 +287,9 @@ def get_seg_layer(
             ),
         )
     elif local_path is not None and voxel_size is not None and voxel_offset is not None:
-        path = config["SEMI-PUBLIC_URL"] + local_path.replace("/nrs/cellmap/", "/nrs/")
+        path = config["SEMI-PUBLIC_URL"] + local_path.replace(
+            "/nrs/cellmap/", "/nrs/"
+        ).replace("/prfs/cellmap/cellmap/", "/prfs/")
         # Affine: scale by voxel_size, translate by translation
         matrix = [
             [1, 0, 0, voxel_offset[0]],
