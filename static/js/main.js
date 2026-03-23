@@ -3,8 +3,8 @@
  * Handles filter changes, histogram updates, and drill-down interactions
  */
 
-// Overall metrics that don't have per-crop/organelle data
-const OVERALL_METRICS = ['overall_score', 'overall_instance_score', 'overall_semantic_score'];
+// Overall metrics that don't have per-crop/organelle data (populated from /api/filters)
+let OVERALL_METRICS = ['overall_score', 'overall_instance_score', 'overall_semantic_score'];
 
 // Global state
 let currentFilters = {
@@ -64,6 +64,11 @@ async function loadFilters() {
         const filters = await response.json();
 
         console.log('Loaded filters:', filters);
+
+        // Update overall metrics from API
+        if (filters.overall_metrics && filters.overall_metrics.length > 0) {
+            OVERALL_METRICS = filters.overall_metrics;
+        }
 
         // Populate metric dropdown
         const metricSelect = document.getElementById('metric-select');

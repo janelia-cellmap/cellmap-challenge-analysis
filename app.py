@@ -23,6 +23,7 @@ from data_loader import (
 )
 from neuroglancer_utils import (
     initialize_neuroglancer_server,
+    get_neuroglancer_port,
     create_viewer_url,
     get_available_organelles,
 )
@@ -172,7 +173,7 @@ def histogram_data():
         return jsonify({"error": "Metric parameter required"}), 400
 
     # Determine which dataframe to use
-    if metric in ["overall_score", "overall_instance_score", "overall_semantic_score"]:
+    if metric in filter_options.get("overall_metrics", []):
         # Use aggregate dataframe
         df = df_aggregate
         # For aggregate metrics, we don't filter by crop/organelle
@@ -245,7 +246,7 @@ def bin_submissions():
         bin_max = None
 
     # Determine which dataframe to use
-    if metric in ["overall_score", "overall_instance_score", "overall_semantic_score"]:
+    if metric in filter_options.get("overall_metrics", []):
         df = df_aggregate
         crop = None
         organelle = None
@@ -555,17 +556,29 @@ if __name__ == "__main__":
     # Initialize data before starting server
     init_data(skip_dedup=not args.deduplicate)
 
+    # Auto-adjust Flask port if the requested one is already in use
+    import socket as _socket
+
+    flask_port = args.port
+    while True:
+        with _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM) as _s:
+            try:
+                _s.bind(("0.0.0.0", flask_port))
+                break
+            except OSError:
+                flask_port += 1
+
     # Run Flask app
     print("\n" + "=" * 60)
     print("Starting Cellmap Challenge Results Viewer")
     print("=" * 60)
-    print(f"Web interface: http://localhost:{args.port}")
-    print(f"Neuroglancer viewer: http://localhost:8080")
+    print(f"Web interface: http://localhost:{flask_port}")
+    print(f"Neuroglancer viewer: http://localhost:{get_neuroglancer_port()}")
     print("=" * 60 + "\n")
 
     # # Open browser in a separate thread
     # threading.Thread(target=open_browser, daemon=True).start()
 
     app.run(
-        debug=True, host="0.0.0.0", port=args.port, threaded=True, use_reloader=False
+        debug=True, host="0.0.0.0", port=flask_port, threaded=True, use_reloader=False
     )

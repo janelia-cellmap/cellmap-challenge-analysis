@@ -6,6 +6,7 @@ import os
 import json
 import re
 import hashlib
+import socket
 import neuroglancer
 import zarr
 from upath import UPath
@@ -98,6 +99,7 @@ def get_organelle_color(organelle_name):
 
 # Global Neuroglancer server instance
 _neuroglancer_server = None
+_neuroglancer_port = None
 
 
 def get_zarr_path(
@@ -124,20 +126,32 @@ def get_zarr_path(
     )
 
 
+def _find_free_port(start_port, bind_address="0.0.0.0"):
+    port = start_port
+    while True:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind((bind_address, port))
+                return port
+            except OSError:
+                port += 1
+
+
 def initialize_neuroglancer_server(bind_address="0.0.0.0", port=8080):
     """
     Initialize the shared Neuroglancer server.
 
     Args:
         bind_address: IP address to bind to
-        port: Port number for the server
+        port: Starting port number; increments if already in use
 
     Returns:
         Neuroglancer server instance
     """
-    global _neuroglancer_server
+    global _neuroglancer_server, _neuroglancer_port
 
     if _neuroglancer_server is None:
+        port = _find_free_port(port, bind_address)
         neuroglancer.set_server_bind_address(bind_address, bind_port=port)
         # Create a viewer to force the HTTP server to start immediately.
         # Without this, the server only starts on the first Viewer() call
@@ -145,9 +159,15 @@ def initialize_neuroglancer_server(bind_address="0.0.0.0", port=8080):
         # is opened before the server is ready to accept connections.
         _viewer = neuroglancer.Viewer()
         _neuroglancer_server = True
+        _neuroglancer_port = port
         print(f"Neuroglancer server initialized on {bind_address}:{port}")
 
     return _neuroglancer_server
+
+
+def get_neuroglancer_port():
+    """Return the port the Neuroglancer server is listening on."""
+    return _neuroglancer_port
 
 
 def load_zarr_array(zarr_path):

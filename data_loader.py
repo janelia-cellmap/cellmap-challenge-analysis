@@ -101,7 +101,7 @@ def load_eval_results(results_dir=CONFIG["RESULTS_DIR"], eval_ids=None):
                 "git_version",
             }:
                 continue
-            else:
+            elif isinstance(crop_data, dict):
                 for organelle, metrics in crop_data.items():
                     row = {
                         "file_name": file_name,
@@ -114,6 +114,9 @@ def load_eval_results(results_dir=CONFIG["RESULTS_DIR"], eval_ids=None):
                         row[k] = v
 
                     results.append(row)
+            else:
+                # Unknown top-level scalar → treat as aggregate metric
+                aggregate[crop] = crop_data
         aggregate_results.append(aggregate)
 
     return pd.DataFrame(results), pd.DataFrame(aggregate_results)
@@ -220,11 +223,20 @@ def get_filter_options(df_results, df_aggregate):
     # Metrics from per-crop results
     metrics_results = [col for col in df_results.columns if col not in exclude_cols]
 
-    # Add overall metrics from aggregate
+    # Overall metrics: derive dynamically from aggregate columns
+    aggregate_meta_cols = {
+        "file_name",
+        "evaluation_id",
+        "username",
+        "submission_name",
+        "data_path",
+        "status",
+        "status_x",
+        "status_y",
+        "created_at",
+    }
     overall_metrics = [
-        "overall_score",
-        "overall_instance_score",
-        "overall_semantic_score",
+        col for col in df_aggregate.columns if col not in aggregate_meta_cols
     ]
 
     all_metrics = sorted(set(metrics_results + overall_metrics))
@@ -257,6 +269,7 @@ def get_filter_options(df_results, df_aggregate):
 
     return {
         "metrics": all_metrics,
+        "overall_metrics": sorted(overall_metrics),
         "crops": crops,
         "organelles": organelles,
         "created_at_min": created_at_min.date().isoformat() if created_at_min is not None else None,
