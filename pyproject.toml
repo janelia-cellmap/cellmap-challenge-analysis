@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cellmap-challenge-analysis"
+version = "0.1.0"
+description = "Cellmap Challenge Results Viewer"
+requires-python = ">=3.9"
+dependencies = [
+    "flask>=2.3.0",
+    "flask-cors>=4.0.0",
+    "pandas>=1.5.0",
+    "numpy>=1.24.0",
+    "neuroglancer>=2.0.0",
+    "zarr<3.0.0",
+    "universal-pathlib>=0.1.0",
+    "matplotlib>=3.7.0",
+]
+
+[tool.setuptools.package-dir]
+"cellmap_challenge_analysis" = "."
+
+[tool.setuptools]
+packages = ["cellmap_challenge_analysis", "cellmap_challenge_analysis.analyses"]

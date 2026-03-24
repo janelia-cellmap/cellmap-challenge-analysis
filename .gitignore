@@ -6,3 +6,5 @@ __pycache__/
 nohup.out
 *.csv
 ng_states/
+*.egg-info/
+*.ipynb
