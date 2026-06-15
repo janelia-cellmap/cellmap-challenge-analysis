@@ -3,8 +3,12 @@ Flask web application for interactive visualization of cellmap challenge results
 """
 
 import argparse
+import csv
+from datetime import datetime, timezone
 import io
 import os
+from pathlib import Path
+import random
 import webbrowser
 import zipfile
 
@@ -25,6 +29,7 @@ from neuroglancer_utils import (
     initialize_neuroglancer_server,
     get_neuroglancer_port,
     create_viewer_url,
+    create_pairwise_review_url,
     get_available_organelles,
 )
 from config import load_config, save_config
@@ -36,6 +41,31 @@ df_aggregate = None
 df_evaluations = None
 filter_options = None
 crop_to_dataset = None
+
+APP_DIR = Path(__file__).resolve().parent
+PAIRWISE_REVIEW_PREFIX = "pairwise_review"
+PAIRWISE_REVIEW_POINTER = APP_DIR / ".pairwise_review_current"
+PAIRWISE_REVIEW_LEGACY_CSV = APP_DIR / "pairwise_review.csv"
+PAIRWISE_RANDOM_SEED = 20260615
+PAIRWISE_REVIEW_FIELDS = [
+    "task_index",
+    "crop",
+    "organelle",
+    "left_eval_id",
+    "left_username",
+    "left_submission_name",
+    "left_data_path",
+    "right_eval_id",
+    "right_username",
+    "right_submission_name",
+    "right_data_path",
+    "winner_side",
+    "winner_eval_id",
+    "winner_username",
+    "winner_submission_name",
+    "reviewed_at",
+    "notes",
+]
 
 # Load configuration
 config = load_config()
@@ -127,6 +157,12 @@ def init_data(skip_dedup=False):
 def index():
     """Serve the main page."""
     return render_template("index.html")
+
+
+@app.route("/compare")
+def compare():
+    """Serve the pairwise GT-vs-prediction review page."""
+    return render_template("compare.html")
 
 
 @app.route("/api/filters")
@@ -414,6 +450,551 @@ def _collect_ng_links(eval_id: int, crop_names: list[str]) -> list[str]:
             links.append(f"{crop}: {_NG_APP_BASE}{file_url}")
 
     return links
+
+
+def _crop_sort_key(crop):
+    suffix = "".join(ch for ch in str(crop) if ch.isdigit())
+    return (int(suffix) if suffix else 0, str(crop))
+
+
+def _is_reviewed(row):
+    return bool(row.get("winner_side", "").strip())
+
+
+def _task_index(row):
+    return int(row["task_index"])
+
+
+def _review_csv_path_from_name(filename, must_exist=False):
+    name = Path(str(filename)).name
+    if name != str(filename):
+        raise ValueError("Review CSV filename must not include a path")
+    if not name.startswith(PAIRWISE_REVIEW_PREFIX) or not name.endswith(".csv"):
+        raise ValueError("Review CSV filename must match pairwise_review*.csv")
+
+    path = APP_DIR / name
+    if must_exist and not path.exists():
+        raise FileNotFoundError(f"Review CSV not found: {name}")
+    return path
+
+
+def _review_csv_candidates():
+    return sorted(
+        (path for path in APP_DIR.glob(f"{PAIRWISE_REVIEW_PREFIX}*.csv") if path.is_file()),
+        key=lambda path: (path.stat().st_mtime, path.name),
+        reverse=True,
+    )
+
+
+def _new_review_csv_path():
+    timestamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S")
+    base_name = f"{PAIRWISE_REVIEW_PREFIX}_{timestamp}"
+    for suffix in [""] + [f"_{i:02d}" for i in range(1, 100)]:
+        path = APP_DIR / f"{base_name}{suffix}.csv"
+        if not path.exists():
+            return path
+    raise RuntimeError("Could not create a unique pairwise review CSV name")
+
+
+def _set_active_review_csv(path):
+    path = path.resolve()
+    if path.parent != APP_DIR:
+        raise ValueError("Review CSV must be in the application directory")
+
+    with open(PAIRWISE_REVIEW_POINTER, "w", newline="") as f:
+        f.write(f"{path.name}\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def _read_active_review_csv_from_pointer():
+    if not PAIRWISE_REVIEW_POINTER.exists():
+        return None
+
+    try:
+        name = PAIRWISE_REVIEW_POINTER.read_text().strip()
+        if not name:
+            return None
+        path = _review_csv_path_from_name(name)
+    except (OSError, ValueError):
+        return None
+
+    return path if path.exists() else None
+
+
+def _get_active_review_csv():
+    """Return the active pairwise-review CSV, creating a dated target if needed."""
+    active_path = _read_active_review_csv_from_pointer()
+    if active_path is not None:
+        return active_path
+
+    if PAIRWISE_REVIEW_LEGACY_CSV.exists():
+        _set_active_review_csv(PAIRWISE_REVIEW_LEGACY_CSV)
+        return PAIRWISE_REVIEW_LEGACY_CSV
+
+    candidates = _review_csv_candidates()
+    if candidates:
+        _set_active_review_csv(candidates[0])
+        return candidates[0]
+
+    path = _new_review_csv_path()
+    _set_active_review_csv(path)
+    return path
+
+
+def _get_review_submissions():
+    """Return the two loaded submissions in CSV order."""
+    if df_evaluations is None or df_evaluations.empty:
+        raise ValueError("No evaluations are loaded")
+
+    submissions = []
+    seen = set()
+    for _, row in df_evaluations.iterrows():
+        eval_id = int(row["evaluation_id"])
+        if eval_id in seen:
+            continue
+        seen.add(eval_id)
+        submissions.append(
+            {
+                "evaluation_id": eval_id,
+                "username": row.get("username", ""),
+                "submission_name": row.get("submission_name", ""),
+                "data_path": row.get("data_path", ""),
+            }
+        )
+
+    if len(submissions) != 2:
+        raise ValueError(
+            f"Pairwise review expects exactly 2 loaded submissions, found {len(submissions)}"
+        )
+
+    return submissions
+
+
+def _build_pairwise_review_rows():
+    """Create one review task per shared crop/organelle for the two submissions."""
+    if df_results is None or df_results.empty:
+        raise ValueError("No per-crop evaluation results are loaded")
+
+    submissions = _get_review_submissions()
+    first, second = submissions
+    first_id = first["evaluation_id"]
+    second_id = second["evaluation_id"]
+
+    first_df = df_results[df_results["evaluation_id"] == first_id]
+    second_df = df_results[df_results["evaluation_id"] == second_id]
+
+    common_crops = sorted(
+        set(first_df["crop"].dropna().unique())
+        & set(second_df["crop"].dropna().unique()),
+        key=_crop_sort_key,
+    )
+
+    rng = random.Random(PAIRWISE_RANDOM_SEED)
+    rows = []
+    task_index = 0
+    for crop in common_crops:
+        first_orgs = set(first_df[first_df["crop"] == crop]["organelle"].dropna())
+        second_orgs = set(second_df[second_df["crop"] == crop]["organelle"].dropna())
+        for organelle in sorted(first_orgs & second_orgs):
+            if rng.random() < 0.5:
+                left = first
+                right = second
+            else:
+                left = second
+                right = first
+
+            rows.append(
+                {
+                    "task_index": str(task_index),
+                    "crop": crop,
+                    "organelle": organelle,
+                    "left_eval_id": str(left["evaluation_id"]),
+                    "left_username": left["username"],
+                    "left_submission_name": left["submission_name"],
+                    "left_data_path": left["data_path"],
+                    "right_eval_id": str(right["evaluation_id"]),
+                    "right_username": right["username"],
+                    "right_submission_name": right["submission_name"],
+                    "right_data_path": right["data_path"],
+                    "winner_side": "",
+                    "winner_eval_id": "",
+                    "winner_username": "",
+                    "winner_submission_name": "",
+                    "reviewed_at": "",
+                    "notes": "",
+                }
+            )
+            task_index += 1
+
+    if not rows:
+        raise ValueError("No shared crop/organelle tasks were found for the two submissions")
+
+    return rows
+
+
+def _read_review_rows(path):
+    if not path.exists():
+        return []
+
+    with open(path, "r", newline="") as f:
+        reader = csv.DictReader(f)
+        rows = []
+        for row in reader:
+            normalized = {field: row.get(field, "") for field in PAIRWISE_REVIEW_FIELDS}
+            rows.append(normalized)
+        return rows
+
+
+def _write_review_rows(rows, path):
+    with open(path, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=PAIRWISE_REVIEW_FIELDS)
+        writer.writeheader()
+        writer.writerows(rows)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def _ensure_review_rows(path=None):
+    path = path or _get_active_review_csv()
+    rows = _read_review_rows(path)
+    if rows:
+        return rows, path
+
+    rows = _build_pairwise_review_rows()
+    _write_review_rows(rows, path)
+    print(f"Created pairwise review CSV with {len(rows)} tasks: {path}")
+    return rows, path
+
+
+def _find_review_row(rows, task_index):
+    for row in rows:
+        if _task_index(row) == task_index:
+            return row
+    return None
+
+
+def _first_pending_row(rows, after_task_index=None):
+    sorted_rows = sorted(rows, key=_task_index)
+    pending = [row for row in sorted_rows if not _is_reviewed(row)]
+    if not pending:
+        return None
+
+    if after_task_index is not None:
+        after = [row for row in pending if _task_index(row) > after_task_index]
+        if after:
+            return after[0]
+
+    return pending[0]
+
+
+def _adjacent_task_index(rows, task_index, offset):
+    sorted_indexes = [_task_index(row) for row in sorted(rows, key=_task_index)]
+    try:
+        pos = sorted_indexes.index(task_index)
+    except ValueError:
+        return None
+
+    next_pos = pos + offset
+    if next_pos < 0 or next_pos >= len(sorted_indexes):
+        return None
+    return sorted_indexes[next_pos]
+
+
+def _review_progress(rows, current_row=None, path=None):
+    path = path or _get_active_review_csv()
+    total = len(rows)
+    reviewed = sum(1 for row in rows if _is_reviewed(row))
+    progress = {
+        "total": total,
+        "reviewed": reviewed,
+        "remaining": total - reviewed,
+        "csv_name": path.name,
+        "csv_path": str(path),
+    }
+
+    if current_row:
+        crop = current_row["crop"]
+        crop_rows = [row for row in rows if row["crop"] == crop]
+        crops = sorted({row["crop"] for row in rows}, key=_crop_sort_key)
+        progress.update(
+            {
+                "current_crop": crop,
+                "current_crop_index": crops.index(crop) + 1,
+                "crop_count": len(crops),
+                "crop_total": len(crop_rows),
+                "crop_reviewed": sum(1 for row in crop_rows if _is_reviewed(row)),
+            }
+        )
+
+    return progress
+
+
+def _public_review_row(row):
+    return {
+        "task_index": _task_index(row),
+        "crop": row["crop"],
+        "organelle": row["organelle"],
+        "left_label": "Left prediction",
+        "right_label": "Right prediction",
+        "winner_side": row.get("winner_side", ""),
+        "reviewed_at": row.get("reviewed_at", ""),
+        "notes": row.get("notes", ""),
+    }
+
+
+def _review_task_summary(row):
+    return {
+        "task_index": _task_index(row),
+        "task_number": _task_index(row) + 1,
+        "crop": row["crop"],
+        "organelle": row["organelle"],
+        "reviewed": _is_reviewed(row),
+        "winner_side": row.get("winner_side", ""),
+    }
+
+
+def _review_session_summary(path, active_path=None, rows=None):
+    rows = rows if rows is not None else _read_review_rows(path)
+    stat = path.stat()
+    reviewed = sum(1 for row in rows if _is_reviewed(row))
+    active_path = active_path or _get_active_review_csv()
+    return {
+        "filename": path.name,
+        "path": str(path),
+        "active": path.resolve() == active_path.resolve(),
+        "total": len(rows),
+        "reviewed": reviewed,
+        "remaining": len(rows) - reviewed,
+        "modified_at": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
+    }
+
+
+@app.route("/api/review/sessions")
+def review_sessions():
+    """List saved pairwise review CSV sessions."""
+    try:
+        rows, active_path = _ensure_review_rows()
+        candidates = _review_csv_candidates()
+        if active_path not in candidates:
+            candidates.insert(0, active_path)
+
+        summaries = []
+        for path in candidates:
+            summaries.append(
+                _review_session_summary(
+                    path,
+                    active_path=active_path,
+                    rows=rows if path == active_path else None,
+                )
+            )
+
+        return jsonify(
+            {
+                "active_filename": active_path.name,
+                "active_path": str(active_path),
+                "sessions": summaries,
+            }
+        )
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/review/tasks")
+def review_tasks():
+    """List pairwise review tasks, optionally limited to unreviewed rows."""
+    status = request.args.get("status", "pending").strip().lower()
+    if status not in {"pending", "all"}:
+        return jsonify({"error": "status must be pending or all"}), 400
+
+    try:
+        rows, review_csv_path = _ensure_review_rows()
+        sorted_rows = sorted(rows, key=_task_index)
+        if status == "pending":
+            sorted_rows = [row for row in sorted_rows if not _is_reviewed(row)]
+
+        return jsonify(
+            {
+                "csv_name": review_csv_path.name,
+                "csv_path": str(review_csv_path),
+                "status": status,
+                "total": len(rows),
+                "reviewed": sum(1 for row in rows if _is_reviewed(row)),
+                "tasks": [_review_task_summary(row) for row in sorted_rows],
+            }
+        )
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/review/session/load", methods=["POST"])
+def load_review_session():
+    """Switch the active pairwise review session to an existing CSV."""
+    payload = request.get_json(silent=True) or {}
+    filename = str(payload.get("filename", "")).strip()
+    if not filename:
+        return jsonify({"error": "filename is required"}), 400
+
+    try:
+        path = _review_csv_path_from_name(filename, must_exist=True)
+        rows, path = _ensure_review_rows(path)
+        _set_active_review_csv(path)
+        return jsonify(
+            {
+                "ok": True,
+                "session": _review_session_summary(path, active_path=path, rows=rows),
+                "progress": _review_progress(rows, path=path),
+            }
+        )
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.route("/api/review/session/new", methods=["POST"])
+def new_review_session():
+    """Create and switch to a new timestamped pairwise review CSV."""
+    try:
+        path = _new_review_csv_path()
+        rows = _build_pairwise_review_rows()
+        _write_review_rows(rows, path)
+        _set_active_review_csv(path)
+        print(f"Created new pairwise review session: {path}")
+        return jsonify(
+            {
+                "ok": True,
+                "session": _review_session_summary(path, active_path=path, rows=rows),
+                "progress": _review_progress(rows, path=path),
+            }
+        )
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/review/state")
+def review_state():
+    """
+    Return the current pairwise review task and a three-pane Neuroglancer URL.
+
+    Query params:
+        - task_index: optional explicit task index. If omitted, returns first pending.
+    """
+    try:
+        rows, review_csv_path = _ensure_review_rows()
+        task_index_arg = request.args.get("task_index")
+
+        if task_index_arg is not None:
+            try:
+                requested_index = int(task_index_arg)
+            except ValueError:
+                return jsonify({"error": "task_index must be numeric"}), 400
+            row = _find_review_row(rows, requested_index)
+            if row is None:
+                return jsonify({"error": f"Task {requested_index} not found"}), 404
+        else:
+            row = _first_pending_row(rows)
+            if row is None:
+                return jsonify(
+                    {"done": True, "progress": _review_progress(rows, path=review_csv_path)}
+                )
+
+        task_index = _task_index(row)
+        viewer_url = create_pairwise_review_url(
+            left_eval_id=int(row["left_eval_id"]),
+            right_eval_id=int(row["right_eval_id"]),
+            crop=row["crop"],
+            organelle=row["organelle"],
+            gt_data_path=GT_DATA_PATH,
+            evaluations_df=df_evaluations,
+            crop_to_dataset=crop_to_dataset,
+        )
+
+        if not viewer_url:
+            return jsonify({"error": "Failed to create review Neuroglancer viewer"}), 500
+
+        pending_after = _first_pending_row(rows, after_task_index=task_index)
+
+        return jsonify(
+            {
+                "done": False,
+                "task": _public_review_row(row),
+                "viewer_url": viewer_url,
+                "progress": _review_progress(rows, row, review_csv_path),
+                "previous_task_index": _adjacent_task_index(rows, task_index, -1),
+                "next_task_index": _adjacent_task_index(rows, task_index, 1),
+                "next_pending_task_index": (
+                    _task_index(pending_after) if pending_after else None
+                ),
+            }
+        )
+    except Exception as e:
+        import traceback
+
+        traceback.print_exc()
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/review/decision", methods=["POST"])
+def review_decision():
+    """
+    Save a pairwise review decision.
+
+    JSON body:
+        - task_index: review task index
+        - winner_side: one of left, right, tie, unsure
+        - notes: optional free text
+    """
+    payload = request.get_json(silent=True) or {}
+    winner_side = str(payload.get("winner_side", "")).strip().lower()
+    if winner_side not in {"left", "right", "tie", "unsure"}:
+        return jsonify({"error": "winner_side must be left, right, tie, or unsure"}), 400
+
+    try:
+        task_index = int(payload.get("task_index"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "task_index must be numeric"}), 400
+
+    rows, review_csv_path = _ensure_review_rows()
+    row = _find_review_row(rows, task_index)
+    if row is None:
+        return jsonify({"error": f"Task {task_index} not found"}), 404
+
+    row["winner_side"] = winner_side
+    row["reviewed_at"] = datetime.now(timezone.utc).isoformat()
+    row["notes"] = str(payload.get("notes", "")).strip()
+
+    if winner_side in {"left", "right"}:
+        row["winner_eval_id"] = row[f"{winner_side}_eval_id"]
+        row["winner_username"] = row[f"{winner_side}_username"]
+        row["winner_submission_name"] = row[f"{winner_side}_submission_name"]
+    else:
+        row["winner_eval_id"] = ""
+        row["winner_username"] = ""
+        row["winner_submission_name"] = ""
+
+    _write_review_rows(rows, review_csv_path)
+
+    next_pending = _first_pending_row(rows, after_task_index=task_index)
+    return jsonify(
+        {
+            "ok": True,
+            "next_pending_task_index": (
+                _task_index(next_pending) if next_pending else None
+            ),
+            "progress": _review_progress(rows, row, review_csv_path),
+        }
+    )
+
+
+@app.route("/api/review/csv")
+def review_csv():
+    """Download the pairwise review CSV."""
+    _, review_csv_path = _ensure_review_rows()
+    return send_file(
+        review_csv_path,
+        mimetype="text/csv",
+        as_attachment=True,
+        download_name=review_csv_path.name,
+    )
 
 
 @app.route("/api/export_images")

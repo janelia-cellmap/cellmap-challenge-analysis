@@ -160,6 +160,35 @@ The histogram updates automatically whenever a filter changes. Active filters ar
 
 Use standard Neuroglancer mouse controls to navigate (scroll to zoom, click+drag to pan, right-click to cross-section).
 
+### Pairwise Review
+
+The pairwise review workflow is available at `/compare`. It is intended for a
+two-submission comparison: each task shows the ground truth in the middle,
+one prediction on the left, and the other prediction on the right. The left/right
+assignment is randomized once and persisted in the review CSV.
+
+Review decisions are written immediately to the active CSV when you click
+**Left better**, **Right better**, **Tie**, or **Unsure**. The default legacy file
+is `pairwise_review.csv`; new review sessions create timestamped files named
+`pairwise_review_YYYYMMDD_HHMMSS.csv`. The app remembers the active review file
+in `.pairwise_review_current`, so stopping and restarting the server resumes the
+same in-progress review.
+
+The review page includes:
+
+| Control | Description |
+| --- | --- |
+| **Review CSV** | Select an existing `pairwise_review*.csv`, load it, or create a new timestamped CSV |
+| **Task** | Jump directly to a task number, from `1` to the total task count |
+| Slider | Scrub through task numbers without writing a decision |
+| **Unreviewed** | Jump to tasks where `winner_side` is still blank |
+| **Previous / Next** | Move through neighboring tasks, including already-reviewed rows |
+| **Download** | Download the active review CSV |
+
+Each review CSV stores the crop, organelle, randomized left/right submission
+metadata, winner fields, review timestamp, and optional notes. Navigation does
+not modify the CSV; only review decision buttons write rows.
+
 ### Exporting Images
 
 1. Set filters to identify a submission of interest.

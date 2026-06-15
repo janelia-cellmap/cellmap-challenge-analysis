@@ -14,6 +14,8 @@ import pandas as pd
 
 config = json.load(open(".config.json", "r"))
 EM_S3_URL_TEMPLATE = config["EM_S3_URL_TEMPLATE"]
+EM_CONTRAST_WINDOW = [10, 180]
+REVIEW_SEGMENT_COLOR = "#00ff44"
 
 # Fixed color map for organelle layers. Each organelle type always gets the same
 # color, and all segment IDs within a layer are rendered in that single color
@@ -98,9 +100,43 @@ def get_organelle_color(organelle_name):
     return f"#{h[:6]}"
 
 
+def get_em_layer(source):
+    """Return a grayscale EM layer with a fixed contrast window."""
+    return neuroglancer.ImageLayer(
+        source=source,
+        shader="""
+#uicontrol invlerp normalized(range=[0, 255], window=[10, 180])
+void main() {
+  emitGrayscale(normalized());
+}
+""",
+        shader_controls={
+            "normalized": {
+                "range": [0, 255],
+                "window": EM_CONTRAST_WINDOW,
+            }
+        },
+    )
+
+
+def safe_layer_name(prefix, organelle):
+    """Return a readable layer name safe for Neuroglancer layer references."""
+    safe_organelle = re.sub(r"[^A-Za-z0-9_]+", "_", str(organelle)).strip("_")
+    return f"{prefix}_{safe_organelle or 'organelle'}"
+
+
 # Global Neuroglancer server instance
 _neuroglancer_server = None
 _neuroglancer_port = None
+_retained_viewers = {}
+
+
+def _retain_viewer(url, viewer, max_viewers=512):
+    """Keep viewers alive so token URLs remain valid during a review session."""
+    _retained_viewers[url] = viewer
+    while len(_retained_viewers) > max_viewers:
+        oldest_url = next(iter(_retained_viewers))
+        _retained_viewers.pop(oldest_url, None)
 
 
 def get_zarr_path(
@@ -270,6 +306,24 @@ def get_available_organelles(eval_id, crop, results_df=None):
     return []
 
 
+def _get_eval_data_path(evaluations_df, eval_id):
+    if evaluations_df is None:
+        raise ValueError("evaluations_df is required")
+
+    eval_row = evaluations_df[evaluations_df["evaluation_id"] == eval_id]
+    if eval_row.empty:
+        raise ValueError(f"Evaluation {eval_id} not found in metadata")
+
+    return eval_row.iloc[0]["data_path"]
+
+
+def _prediction_zarr_path(data_path, crop, label):
+    zarr_path = UPath(data_path).with_suffix(".zarr")
+    return os.path.join(
+        *[x for x in (zarr_path.as_posix(), crop, label) if x is not None]
+    )
+
+
 def get_seg_layer(
     array=None,
     voxel_offset=None,
@@ -277,6 +331,7 @@ def get_seg_layer(
     local_path=None,
     voxel_size=None,
     color=None,
+    tab_label=None,
 ) -> neuroglancer.SegmentationLayer:
     if array is not None:
         layer = neuroglancer.SegmentationLayer(
@@ -321,6 +376,9 @@ def get_seg_layer(
 
     if color is not None:
         layer.segment_default_color = color
+
+    if tab_label is not None:
+        layer.tab = str(tab_label)
 
     return layer
 
@@ -403,9 +461,7 @@ def create_viewer_url(
                     print(f"Loading raw EM from: {em_s3_path}")
 
                     try:
-                        s.layers["em"] = neuroglancer.ImageLayer(
-                            source=em_s3_path,
-                        )
+                        s.layers["em"] = get_em_layer(em_s3_path)
                         em_loaded = True
                         print(f"Added EM layer from S3 path: {em_s3_path}")
                     except Exception as e:
@@ -560,6 +616,7 @@ def create_viewer_url(
             s.crossSectionScale = max_dimension / 1000  # Adjust this factor as needed
 
         url = viewer.get_viewer_url()
+        _retain_viewer(url, viewer)
         print(f"Created viewer URL: {url}")
         print(neuroglancer.to_url(viewer.state))
 
@@ -570,6 +627,159 @@ def create_viewer_url(
 
     except Exception as e:
         print(f"Error creating Neuroglancer viewer: {e}")
+        import traceback
+
+        traceback.print_exc()
+        return None
+
+
+def create_pairwise_review_url(
+    left_eval_id,
+    right_eval_id,
+    crop,
+    organelle,
+    gt_data_path,
+    evaluations_df=None,
+    crop_to_dataset=None,
+    return_viewer=False,
+):
+    """
+    Create a three-pane Neuroglancer viewer URL for blinded pairwise review.
+
+    Layout:
+        left panel: left prediction + EM
+        middle panel: ground truth + EM
+        right panel: right prediction + EM
+    """
+    try:
+        if not crop or not organelle:
+            raise ValueError("crop and organelle are required")
+
+        left_data_path = _get_eval_data_path(evaluations_df, left_eval_id)
+        right_data_path = _get_eval_data_path(evaluations_df, right_eval_id)
+
+        gt_path = get_zarr_path(
+            results_path=gt_data_path,
+            evaluation_id=None,
+            crop=crop,
+            label=organelle,
+        )
+        left_path = _prediction_zarr_path(left_data_path, crop, organelle)
+        right_path = _prediction_zarr_path(right_data_path, crop, organelle)
+
+        print(
+            f"Creating pairwise review viewer: crop={crop}, organelle={organelle}, "
+            f"left_eval={left_eval_id}, right_eval={right_eval_id}"
+        )
+        print(f"GT path ({organelle}): {gt_path}")
+        print(f"Left prediction path ({organelle}): {left_path}")
+        print(f"Right prediction path ({organelle}): {right_path}")
+
+        gt_array, gt_voxel_size, gt_offset = load_zarr_array(gt_path)
+        left_array, left_voxel_size, left_offset = load_zarr_array(left_path)
+        right_array, right_voxel_size, right_offset = load_zarr_array(right_path)
+
+        if gt_array is None:
+            print(f"Could not load GT array for {organelle} from {gt_path}")
+            return None
+        if left_array is None:
+            print(f"Could not load left prediction array from {left_path}")
+            return None
+        if right_array is None:
+            print(f"Could not load right prediction array from {right_path}")
+            return None
+
+        voxel_size = gt_voxel_size or left_voxel_size or right_voxel_size or [1, 1, 1]
+        offset = gt_offset or left_offset or right_offset or [0, 0, 0]
+        shape = tuple(gt_array.shape)
+        dimensions = neuroglancer.CoordinateSpace(
+            names=["z", "y", "x"],
+            units=["nm", "nm", "nm"],
+            scales=voxel_size,
+        )
+        color = REVIEW_SEGMENT_COLOR
+        left_layer_name = safe_layer_name("left", organelle)
+        gt_layer_name = safe_layer_name("gt", organelle)
+        right_layer_name = safe_layer_name("right", organelle)
+
+        viewer = neuroglancer.Viewer()
+        with viewer.txn() as s:
+            s.title = f"{crop} / {organelle}"
+            s.dimensions = dimensions
+
+            em_loaded = False
+            if crop_to_dataset:
+                dataset_name = get_dataset_for_crop(crop, crop_to_dataset)
+                if dataset_name:
+                    em_s3_path = EM_S3_URL_TEMPLATE.format(dataset_name=dataset_name)
+                    print(f"Loading raw EM from: {em_s3_path}")
+                    try:
+                        s.layers["em"] = get_em_layer(em_s3_path)
+                        em_loaded = True
+                        print(f"Added EM layer from S3 path: {em_s3_path}")
+                    except Exception:
+                        print(f"Could not load EM data from {em_s3_path}")
+                else:
+                    print(f"No dataset mapping found for crop '{crop}', skipping EM layer")
+
+            s.layers[left_layer_name] = get_seg_layer(
+                local_path=left_path,
+                voxel_offset=left_offset or offset,
+                dimensions=dimensions,
+                voxel_size=left_voxel_size or voxel_size,
+                color=color,
+                tab_label=organelle,
+            )
+            s.layers[gt_layer_name] = get_seg_layer(
+                local_path=gt_path,
+                voxel_offset=gt_offset or offset,
+                dimensions=dimensions,
+                voxel_size=gt_voxel_size or voxel_size,
+                color=color,
+                tab_label=organelle,
+            )
+            s.layers[right_layer_name] = get_seg_layer(
+                local_path=right_path,
+                voxel_offset=right_offset or offset,
+                dimensions=dimensions,
+                voxel_size=right_voxel_size or voxel_size,
+                color=color,
+                tab_label=organelle,
+            )
+
+            left_layers = [left_layer_name]
+            middle_layers = [gt_layer_name]
+            right_layers = [right_layer_name]
+            if em_loaded:
+                left_layers.insert(0, "em")
+                middle_layers.insert(0, "em")
+                right_layers.insert(0, "em")
+
+            s.layout = neuroglancer.row_layout(
+                [
+                    neuroglancer.LayerGroupViewer(layers=left_layers),
+                    neuroglancer.LayerGroupViewer(layers=middle_layers),
+                    neuroglancer.LayerGroupViewer(layers=right_layers),
+                ]
+            )
+
+            s.position = [
+                ((o * v) + (size * v) / 2) / v
+                for o, v, size in zip(offset, voxel_size, shape)
+            ]
+            max_dimension = max(shape[i] * voxel_size[i] for i in range(3))
+            s.crossSectionScale = max_dimension / 1000
+
+        url = viewer.get_viewer_url()
+        _retain_viewer(url, viewer)
+        print(f"Created pairwise review URL: {url}")
+
+        if return_viewer:
+            return viewer
+        return url
+
+    except Exception as e:
+        print(f"Error creating pairwise review viewer: {e}")
         import traceback
 
         traceback.print_exc()

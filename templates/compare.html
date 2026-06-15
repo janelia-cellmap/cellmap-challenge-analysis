@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pairwise Review</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/compare.css') }}">
+</head>
+
+<body class="review-body">
+    <div class="review-shell">
+        <header class="review-topbar">
+            <div>
+                <h1>Pairwise Review</h1>
+                <div id="task-meta" class="review-meta">Loading...</div>
+            </div>
+            <nav class="review-links">
+                <a class="btn btn-outline-secondary" href="/">Dashboard</a>
+                <a class="btn btn-outline-secondary" href="/api/review/csv">CSV</a>
+            </nav>
+        </header>
+
+        <section class="review-session">
+            <label for="review-session-select" class="form-label">Review CSV</label>
+            <select id="review-session-select" class="form-select form-select-sm"></select>
+            <button type="button" id="load-session" class="btn btn-outline-secondary btn-sm">Load</button>
+            <button type="button" id="new-session" class="btn btn-outline-secondary btn-sm">New CSV</button>
+            <a id="csv-link" class="btn btn-outline-secondary btn-sm" href="/api/review/csv">Download</a>
+            <span id="csv-name" class="review-csv-name">Loading...</span>
+        </section>
+
+        <section id="review-progress" class="review-progress">
+            <div>
+                <strong id="overall-progress-label">0 / 0</strong>
+                <span class="text-muted">overall</span>
+            </div>
+            <div class="progress review-progress-bar" role="progressbar">
+                <div id="overall-progress-bar" class="progress-bar" style="width: 0%"></div>
+            </div>
+            <div>
+                <strong id="crop-progress-label">0 / 0</strong>
+                <span class="text-muted">crop</span>
+            </div>
+        </section>
+
+        <section class="review-jump">
+            <label for="task-jump" class="form-label">Task</label>
+            <div class="task-jump-group">
+                <input id="task-jump" class="form-control form-control-sm" type="number" min="1" value="1">
+                <span>/ <span id="task-total">0</span></span>
+                <button type="button" id="jump-task" class="btn btn-outline-secondary btn-sm">Go</button>
+            </div>
+            <input id="task-slider" class="form-range" type="range" min="1" max="1" value="1">
+            <label for="pending-task-select" class="form-label">Unreviewed</label>
+            <select id="pending-task-select" class="form-select form-select-sm"></select>
+            <button type="button" id="load-pending-task" class="btn btn-outline-secondary btn-sm">Open</button>
+        </section>
+
+        <div id="review-alert" class="alert alert-danger" role="alert" hidden></div>
+        <div id="review-done" class="alert alert-success" role="alert" hidden>
+            Review complete. Results are in <code id="done-csv-name">pairwise_review.csv</code>.
+        </div>
+
+        <section class="viewer-section">
+            <div class="pane-labels">
+                <span id="left-pane-label">Left prediction</span>
+                <span id="gt-pane-label">Ground truth</span>
+                <span id="right-pane-label">Right prediction</span>
+            </div>
+            <div id="viewer-loading" class="viewer-loading">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+            </div>
+            <iframe id="review-viewer" class="review-viewer" title="Pairwise Neuroglancer review"></iframe>
+        </section>
+
+        <footer class="review-actions">
+            <div class="review-notes">
+                <label for="review-notes" class="form-label">Notes</label>
+                <input id="review-notes" class="form-control" type="text" autocomplete="off">
+            </div>
+            <div class="choice-buttons">
+                <button type="button" class="btn btn-primary" data-choice="left">Left better</button>
+                <button type="button" class="btn btn-primary" data-choice="right">Right better</button>
+                <button type="button" class="btn btn-outline-secondary" data-choice="tie">Tie</button>
+                <button type="button" class="btn btn-outline-secondary" data-choice="unsure">Unsure</button>
+            </div>
+            <div class="nav-buttons">
+                <button type="button" id="previous-task" class="btn btn-outline-secondary">Previous</button>
+                <button type="button" id="next-task" class="btn btn-outline-secondary">Next</button>
+                <a id="open-viewer" class="btn btn-outline-secondary" href="#" target="_blank" rel="noopener">Open</a>
+            </div>
+        </footer>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/compare.js') }}"></script>
+</body>
+
+</html>
